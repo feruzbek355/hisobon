@@ -1,8 +1,23 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import { Pressable, Text as RNText, View } from 'react-native';
+import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as RawSvgText } from 'react-native-svg';
 import { alpha, useTheme } from '../theme';
 import { short } from '../utils';
+import { useLang } from '../i18n';
+
+/** Grafik matnlari ham tanlangan yozuvga (yangi alifbo / kirill) o'giriladi */
+const useTr = () => {
+  const { tr } = useLang();
+  return (children: React.ReactNode) => React.Children.map(children, (c) => (typeof c === 'string' ? tr(c) : c));
+};
+function Text(props: React.ComponentProps<typeof RNText>) {
+  const tr = useTr();
+  return <RNText {...props}>{tr(props.children)}</RNText>;
+}
+function SvgText(props: React.ComponentProps<typeof RawSvgText>) {
+  const tr = useTr();
+  return <RawSvgText {...props}>{tr(props.children as React.ReactNode)}</RawSvgText>;
+}
 
 export type Series = { name: string; data: number[]; color: string; area?: boolean; forecastFrom?: number };
 

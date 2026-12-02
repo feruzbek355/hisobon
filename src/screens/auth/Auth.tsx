@@ -78,7 +78,7 @@ export function AuthScreen() {
           )}
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable onPress={() => setLangOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: phone ? 10 : 12, height: 40, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(139,92,246,0.35)' }}>
-              <T size={14}>🇺🇿</T><T size={13} color="#fff">{phone ? (lang === 'latn' ? 'UZ' : 'ЎЗ') : lang === 'latn' ? "O'zbekcha" : 'Ўзбекча'}</T><Icon name="chevron-down" size={16} color={C.sub} />
+              <T size={14}>🇺🇿</T><T size={13} color="#fff">{phone ? (lang === 'cyrl' ? 'ЎЗ' : 'UZ') : lang === 'cyrl' ? 'Ўзбекча' : "O'zbekcha"}</T><Icon name="chevron-down" size={16} color={C.sub} />
             </Pressable>
             {phone && <Pressable testID="landing-menu" onPress={() => setMenu(true)} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(139,92,246,0.35)' }}><Icon name="menu" size={20} color="#fff" /></Pressable>}
           </View>

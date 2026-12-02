@@ -1,8 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
-export type Lang = 'latn' | 'cyrl';
+/** new — yangi o'zbek lotin alifbosi (sh → ş, ch → ç, o' → ō, g' → ḡ) */
+export type Lang = 'new' | 'latn' | 'cyrl';
+export const DEFAULT_LANG: Lang = 'new';
 export const LANGS: { value: Lang; label: string }[] = [
+  { value: 'new', label: '🇺🇿 Ōzbekça (yangi alifbo)' },
   { value: 'latn', label: "🇺🇿 O'zbekcha (lotin)" },
   { value: 'cyrl', label: '🇺🇿 Ўзбекча (кирилл)' },
 ];
@@ -38,20 +41,44 @@ function word(w: string) {
   return out;
 }
 
+const KEEP = /^(HISOBON|AI|SMS|PDF|Excel|CSV|QR|POS|INN|QQS|ROI|API|SLA|GB|TB|Click|Payme|Uzcard|Humo|Visa|Mastercard|Telegram|Google|Eskiz|Storm|Coca|Cola|Pepsi|Alpen|Gold|Bottlers|Market|Group)$/;
+const SKIP = /@|:\/\/|^[A-Z0-9-]{4,}$|\(lotin\)|\(кирилл\)|\(yangi alifbo\)/;
+
+/** Joriy lotin yozuvini yangi alifboga o'girish: sh → ş, ch → ç, o' → ō, g' → ḡ (email, havola, kod va brendlar o'zgarmaydi) */
+export function toNewLatin(s: string) {
+  if (!s || SKIP.test(s)) return s;
+  return s.replace(/[A-Za-z][A-Za-z'ʻ‘’`]*/g, (w) => (KEEP.test(w) ? w : w
+    .replace(/o['ʻ‘’`]/g, 'ō').replace(/O['ʻ‘’`]/g, 'Ō')
+    .replace(/g['ʻ‘’`]/g, 'ḡ').replace(/G['ʻ‘’`]/g, 'Ḡ')
+    .replace(/sh/g, 'ş').replace(/S[hH]/g, 'Ş')
+    .replace(/ch/g, 'ç').replace(/C[hH]/g, 'Ç')));
+}
+
 /** O'zbek lotin yozuvini kirillga o'girish (email, havola va kodlar o'zgarmaydi) */
 export function toCyrillic(s: string) {
-  if (!s || /@|:\/\/|^[A-Z0-9-]{4,}$|\(lotin\)|\(кирилл\)/.test(s)) return s;
-  return s.replace(/[A-Za-z][A-Za-z'ʻ‘’`]*/g, (w) => (/^(HISOBON|AI|SMS|PDF|Excel|CSV|QR|POS|INN|QQS|ROI|API|SLA|GB|TB|Click|Payme|Uzcard|Humo|Visa|Mastercard|Telegram|Google|Eskiz|Storm)$/.test(w) ? w : word(w)));
+  if (!s || SKIP.test(s)) return s;
+  return s.replace(/[A-Za-z][A-Za-z'ʻ‘’`]*/g, (w) => (KEEP.test(w) ? w : word(w)));
 }
 
 type LangCtxT = { lang: Lang; setLang: (l: Lang) => void; tr: (s: string) => string };
-const LangCtx = createContext<LangCtxT>({ lang: 'latn', setLang: () => {}, tr: (s) => s });
+const LangCtx = createContext<LangCtxT>({ lang: DEFAULT_LANG, setLang: () => {}, tr: toNewLatin });
 export const useLang = () => useContext(LangCtx);
 
 export function LangProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>('latn');
-  useEffect(() => { AsyncStorage.getItem('hisobon:lang').then((v) => { if (v === 'cyrl' || v === 'latn') setLangState(v); }); }, []);
+  const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
+  useEffect(() => {
+    (async () => {
+      let v = await AsyncStorage.getItem('hisobon:lang');
+      // bir martalik o'tish: yangi alifbo standart bo'lgunga qadar saqlangan eski lotin tanlovi yangi alifboga o'tkaziladi
+      if (v === 'latn' && (await AsyncStorage.getItem('hisobon:lang-v')) !== '2') {
+        v = 'new';
+        await AsyncStorage.setItem('hisobon:lang', v);
+      }
+      await AsyncStorage.setItem('hisobon:lang-v', '2');
+      if (v === 'cyrl' || v === 'latn' || v === 'new') setLangState(v);
+    })();
+  }, []);
   const setLang = (l: Lang) => { setLangState(l); AsyncStorage.setItem('hisobon:lang', l); };
-  const tr = (s: string) => (lang === 'cyrl' ? toCyrillic(s) : s);
+  const tr = (s: string) => (lang === 'cyrl' ? toCyrillic(s) : lang === 'new' ? toNewLatin(s) : s);
   return <LangCtx.Provider value={{ lang, setLang, tr }}>{children}</LangCtx.Provider>;
 }

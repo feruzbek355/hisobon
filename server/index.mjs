@@ -546,6 +546,14 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const url = new URL(req.url, 'http://x');
+  // Android ilovasini yuklab olish (QR kod shu manzilga olib boradi)
+  if (req.method === 'GET' && ['/apk', '/download', '/HISOBON.apk'].includes(url.pathname)) {
+    const file = path.join(__dirname, 'public', 'HISOBON.apk');
+    if (!fs.existsSync(file)) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('APK hali tayyor emas'); }
+    const size = fs.statSync(file).size;
+    res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': size, 'Content-Disposition': 'attachment; filename="HISOBON.apk"' });
+    return fs.createReadStream(file).pipe(res);
+  }
   const send = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); };
   try {
     const r = routes.find((x) => x.method === req.method && x.p === url.pathname);
