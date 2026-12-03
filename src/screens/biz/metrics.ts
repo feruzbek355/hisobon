@@ -67,7 +67,7 @@ export function makeCtx(d: BizData, sales: Sale[], storeId: string) {
     const opex = sumBy(expIn(from, to), (e) => e.amount);
     const expense = cogs + opex;
     const profit = revenue - expense;
-    return { revenue, cogs, opex, expense, profit, margin: revenue ? (profit / revenue) * 100 : 0, count: ss.length, avgCheck: ss.length ? revenue / ss.length : 0, units: sumBy(ss, (s) => sumBy(s.items, (i) => i.q)) };
+    return { revenue, cogs, opex, expense, profit, margin: revenue ? (profit / revenue) * 100 : 0, count: ss.filter((s) => !s.ret).length, avgCheck: ss.length ? revenue / Math.max(1, ss.filter((s) => !s.ret).length) : 0, units: sumBy(ss, (s) => sumBy(s.items, (i) => i.q)) };
   };
   const series = (bs: Bucket[]) => bs.map((b) => summary(b.from, b.to));
   const months = (n: number) => {

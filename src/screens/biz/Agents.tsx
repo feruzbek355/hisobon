@@ -6,6 +6,7 @@ import { DAY, copyText, exportCSV, fmt, fmtDate, fmtTime, som, startOfMonth, sum
 import { api, errMsg } from '../../api';
 import { useMetrics, storeName, statusOf } from './metrics';
 import { Agent, AgentOrder, AgentOrderItem, BizData, Purchase } from '../../types';
+import { OrderSheet } from './SupplierOrder';
 import { AGENT_STATUS, OPEN_STATUSES, avgPurchaseQty, dailySales, lookupAgents, lowItemsFor, mergeServerOrders, portalLink, sendAgentOrder, supplierOf } from './agentLogic';
 
 /** Agent tasdiqlagan buyurtmani omborga qabul qilish: har bir do'kon uchun alohida xarid yaratiladi */
@@ -14,7 +15,7 @@ export function receiveOrder(x: BizData, o: AgentOrder, qty: Record<string, numb
   o.items.forEach((i) => {
     const q = qty[`${i.p}|${i.s}`] || 0;
     if (q <= 0) return;
-    const pr = x.products.find((p) => p.id === i.p)?.buy || 0;
+    const pr = i.pr || x.products.find((p) => p.id === i.p)?.buy || 0; // katalog (kompaniya) narxi
     (byStore[i.s] ||= []).push({ p: i.p, q, pr });
   });
   const purchases: Purchase[] = Object.entries(byStore).map(([s, items]) => {
@@ -50,6 +51,7 @@ export function Agents() {
   const [view, setView] = useState<AgentOrder | null>(null);
   const [recv, setRecv] = useState<AgentOrder | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [ordering, setOrdering] = useState(false);
   useEffect(() => nav.clearParams(), []);
 
   const supName = (id: string) => d.suppliers.find((s) => s.id === id)?.name || '—';
@@ -100,7 +102,7 @@ export function Agents() {
     for (const x of need) await send(x.a, x.items);
   };
   const cancel = (o: AgentOrder) => ui.confirm("So'rovni bekor qilasizmi? Agent havolasi yopiladi.", async () => {
-    try { await api('/agents/orders/status', { body: { id: o.id, status: 'bekor' } }); } catch { /* oflayn bo'lsa ham lokal yopiladi */ }
+    if (o.channel !== 'manual') try { await api('/agents/orders/status', { body: { id: o.id, status: 'bekor' } }); } catch { /* oflayn bo'lsa ham lokal yopiladi */ }
     set((x) => ({ ...x, agentOrders: (x.agentOrders || []).map((y) => (y.id === o.id ? { ...y, status: 'bekor' } : y)) }));
     setView(null);
     ui.toast("So'rov bekor qilindi");
@@ -147,9 +149,9 @@ export function Agents() {
   ];
   const orderCols = [
     { key: 't', title: 'Sana', flex: 1, render: (o: AgentOrder) => <View><T size={13}>{fmtDate(o.createdAt)}</T><T size={11} sub>{fmtTime(o.createdAt)}{o.auto ? ' · avto' : ''}</T></View> },
-    { key: 'a', title: 'Agent', flex: 1.3, render: (o: AgentOrder) => <View><T size={13} w="600" numberOfLines={1}>{agentOf(o.agentId)?.name || '—'}</T><T size={11} sub numberOfLines={1}>{supName(o.supplierId)}</T></View> },
+    { key: 'a', title: 'Agent', flex: 1.3, render: (o: AgentOrder) => <View><T size={13} w="600" numberOfLines={1}>{agentOf(o.agentId)?.name || (o.channel === 'api' ? 'Kompaniya tizimi' : o.channel === 'manual' ? "Qo'lda buyurtma" : '—')}</T><T size={11} sub numberOfLines={1}>{supName(o.supplierId)}</T></View> },
     { key: 'n', title: 'Mahsulotlar', flex: 1, render: (o: AgentOrder) => `${o.items.length} ta (${fmt(sumBy(o.items, (i) => i.confirmed ?? i.suggested))} birlik)` },
-    { key: 'dd', title: 'Yetkazish', flex: 1, render: (o: AgentOrder) => o.deliveryDate || '—' },
+    { key: 'dd', title: 'Yetkazish', flex: 1, render: (o: AgentOrder) => o.deliveryDate || (o.expectedAt ? `~${fmtDate(o.expectedAt)}` : '—') },
     { key: 's', title: 'Holat', flex: 1.1, render: (o: AgentOrder) => { const m = AGENT_STATUS[o.status]; return <Badge text={m.label} color={m.color} icon={m.icon} />; } },
   ];
 
@@ -157,7 +159,8 @@ export function Agents() {
     <Screen>
       <PageHeader icon="account-tie" title="Agentlar" subtitle="Yetkazib beruvchi kompaniyalar agentlari: kam qolgan mahsulotlar haqida avtomatik xabar va buyurtmani tasdiqlash."
         actions={<>
-          <Btn title="Yangi agent" icon="plus" onPress={() => setForm('new')} />
+          <Btn title="Buyurtma berish" icon="cart-arrow-right" variant="success" onPress={() => setOrdering(true)} />
+          <Btn title="Yangi agent" icon="plus" variant="ghost" onPress={() => setForm('new')} />
           <Btn title="Barchasiga xabar" icon="send" variant="success" loading={busy === 'all'} onPress={async () => { setBusy('all'); await sendAll(); setBusy(null); }} />
           <Btn title="Javoblarni yangilash" icon="refresh" variant="ghost" onPress={() => refresh()} />
           <Btn title="Excel" icon="download" variant="ghost" onPress={() => exportCSV('agent-sorovlari', ['Sana', 'Agent', 'Kompaniya', 'Mahsulot', "Do'kon", 'Qoldiq', 'Tavsiya', 'Tasdiqlangan', 'Holat'],
@@ -234,12 +237,13 @@ export function Agents() {
         footer={view ? <>
           {OPEN_STATUSES.includes(view.status) && <Btn title="Bekor qilish" variant="ghost" onPress={() => cancel(view)} />}
           {view.status === 'rad' && agentOf(view.agentId) && <Btn title="Qayta yuborish" icon="send" variant="soft" onPress={() => { const a = agentOf(view.agentId)!; setView(null); send(a, lowItemsFor(d, sales, a, { skipOpen: true, daily, avgP })); }} />}
-          {view.status === 'tasdiqlandi' && <Btn title="Omborga qabul qilish" icon="truck-check-outline" variant="success" onPress={() => { setRecv(view); setView(null); }} />}
+          {OPEN_STATUSES.includes(view.status) && <Btn title="Omborga qabul qilish" icon="truck-check-outline" variant="success" onPress={() => { setRecv(view); setView(null); }} />}
         </> : null}>
         {view && <>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             <Badge text={AGENT_STATUS[view.status].label} color={AGENT_STATUS[view.status].color} icon={AGENT_STATUS[view.status].icon} />
             {view.delivery?.sms && <Badge text={`SMS: ${view.delivery.sms === 'dev' ? 'test rejim' : view.delivery.sms}`} color={t.blue} />}
+            {(view.delivery as any)?.api && <Badge text={`Kompaniya tizimi: ${(view.delivery as any).api === 'answered' ? 'avtomatik javob berdi' : (view.delivery as any).api === 'sent' ? 'yetkazildi' : 'xato'}`} color={(view.delivery as any).api === 'failed' ? t.red : t.green} icon="cloud-sync-outline" />}
             {view.delivery?.telegram && <Badge text={`Telegram: ${view.delivery.telegram === 'dev' ? 'test rejim' : view.delivery.telegram}`} color={t.blue} />}
           </View>
           {view.items.map((i) => (
@@ -266,6 +270,7 @@ export function Agents() {
         </>}
       </Sheet>
       <ReceiveSheet order={recv} onClose={() => setRecv(null)} />
+      {ordering && <OrderSheet onClose={() => setOrdering(false)} onDone={() => setTab('orders')} />}
     </Screen>
   );
 }
@@ -280,13 +285,13 @@ function ReceiveSheet({ order, onClose }: { order: AgentOrder | null; onClose: (
     if (order) setQty(Object.fromEntries(order.items.map((i) => [`${i.p}|${i.s}`, String(i.confirmed ?? i.suggested)])));
   }, [order]);
   if (!order) return null;
-  const price = (p: string) => d.products.find((x) => x.id === p)?.buy || 0;
+  const price = (p: string) => order.items.find((i) => i.p === p)?.pr || d.products.find((x) => x.id === p)?.buy || 0;
   const total = sumBy(order.items, (i) => (Number(qty[`${i.p}|${i.s}`]) || 0) * price(i.p));
   const save = async () => {
     const q = Object.fromEntries(Object.entries(qty).map(([k, v]) => [k, Number(v) || 0]));
     if (!Object.values(q).some((x) => x > 0)) return ui.toast('Kamida bitta mahsulot miqdorini kiriting', 'err');
     set((x) => receiveOrder(x, order, q, pay === 'full'));
-    try { await api('/agents/orders/status', { body: { id: order.id, status: 'yetkazildi' } }); } catch { /* oflayn */ }
+    if (order.channel !== 'manual') try { await api('/agents/orders/status', { body: { id: order.id, status: 'yetkazildi' } }); } catch { /* oflayn */ }
     ui.toast(`Qabul qilindi: ${som(total)}. Ombor qoldig'i yangilandi`);
     onClose();
   };

@@ -5,7 +5,6 @@ import { Badge, Btn, Card, FormModal, Grid, Icon, IconBox, Input, PageHeader, Pi
 import { DonutLegend, LineChart } from '../../components/charts';
 import { buckets, fmt, pctChange, short, som, uid } from '../../utils';
 import { makeCtx, useMetrics } from './metrics';
-import { PosModal } from './Pos';
 import { Store } from '../../types';
 
 export function Stores() {
@@ -16,7 +15,6 @@ export function Stores() {
   const [sel, setSel] = useState<string>(nav.params.id || d.stores[0]?.id);
   const [form, setForm] = useState<Store | 'new' | null>(nav.params.action === 'add' ? 'new' : null);
   const [tab, setTab] = useState('umumiy');
-  const [pos, setPos] = useState(false);
   useEffect(() => nav.clearParams(), []);
 
   const stats = useMemo(() => d.stores.map((s) => {
@@ -134,7 +132,7 @@ export function Stores() {
             </Grid>
             <T w="700" style={{ marginTop: 14, marginBottom: 8 }}>Tezkor amallar</T>
             <Grid min={110} gap={8}>
-              {[['cart-plus', 'Yangi savdo', t.green, () => setPos(true)], ['cube-outline', "Mahsulot qo'shish", t.primary, () => nav.navigate('products', { action: 'add' })],
+              {[['cart-plus', 'Yangi savdo', t.green, () => nav.navigate('kassa')], ['cube-outline', "Mahsulot qo'shish", t.primary, () => nav.navigate('products', { action: 'add' })],
                 ['account-plus-outline', "Xodim qo'shish", t.blue, () => nav.navigate('employees', { action: 'add' })], ['file-document-edit-outline', 'Xarajat kiritish', t.yellow, () => nav.navigate('expenses', { action: 'add' })],
                 ['chart-bar', 'Hisobot olish', t.primary2, () => nav.navigate('reports')]].map(([i, l, c, on]) => (
                 <Pressable key={l as string} onPress={() => { nav.setStoreId(cs.s.id); (on as () => void)(); }} style={{ padding: 12, borderRadius: 12, alignItems: 'center', gap: 6, backgroundColor: alpha(c as string, 0.14), borderWidth: 1, borderColor: alpha(c as string, 0.4) }}>
@@ -159,7 +157,6 @@ export function Stores() {
           { key: 'city', label: 'Shahar / tuman', half: true, required: true }, { key: 'address', label: 'Manzil', half: true },
           { key: 'phone', label: 'Telefon', type: 'phone', half: true }, { key: 'manager', label: "Mas'ul shaxs", half: true },
         ]} />
-      <PosModal visible={pos} onClose={() => setPos(false)} />
     </Screen>
   );
 }

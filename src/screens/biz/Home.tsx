@@ -6,14 +6,12 @@ import { DonutLegend, LineChart } from '../../components/charts';
 import { useStore } from '../../store';
 import { buckets, exportCSV, fmt, fmtDate, lastMonths, pctChange, short, som, startOfMonth } from '../../utils';
 import { makeCtx, statusOf, useMetrics } from './metrics';
-import { PosModal } from './Pos';
 
 export function BizHome() {
   const t = useTheme();
   const { phone } = useWide();
   const { account } = useStore();
   const { d, sales, ctx, nav, period, cur, prev } = useMetrics();
-  const [pos, setPos] = useState(false);
   const bs = useMemo(() => buckets(period.from, period.to), [period]);
   const ser = useMemo(() => ctx.series(bs), [ctx, bs]);
   const salaryFund = d.employees.filter((e) => nav.storeId === 'all' || e.s === nav.storeId).reduce((a, e) => a + e.salary + e.bonus - e.fine, 0);
@@ -31,7 +29,7 @@ export function BizHome() {
   const spark = (k: 'revenue' | 'profit' | 'expense') => ser.map((s) => s[k]);
 
   const quick = [
-    { icon: 'cart-plus', label: 'Yangi savdo (Kassa)', on: () => setPos(true) },
+    { icon: 'cart-plus', label: 'Yangi savdo (Kassa)', on: () => nav.navigate('kassa') },
     { icon: 'package-variant-plus', label: "Mahsulot qo'shish", on: () => nav.navigate('products', { action: 'add' }) },
     { icon: 'account-plus-outline', label: "Xodim qo'shish", on: () => nav.navigate('employees', { action: 'add' }) },
     { icon: 'file-document-edit-outline', label: 'Xarajat kiritish', on: () => nav.navigate('expenses', { action: 'add' }) },
@@ -49,9 +47,9 @@ export function BizHome() {
         <Avatar name={account?.name || ''} size={phone ? 44 : 54} color="#7C3AED" />
         <View style={{ flex: 1, minWidth: 200 }}>
           <T size={phone ? 19 : 24} w="800">Xush kelibsiz, {account?.name}! 👋</T>
-          <T sub size={13}>{d.variant === 'small' ? `${d.stores[0]?.name} • ${period.label}` : `Korporativ • ${d.stores.length} ta do'kon • ${period.label}`}</T>
+          <T sub size={13}>{d.variant === 'small' ? 'Tadbirkor' : 'Korporativ'} • {d.stores.length > 1 ? `${d.stores.length} ta filial` : d.stores[0]?.name || ''} • {period.label}</T>
         </View>
-        <Btn title="Yangi operatsiya" icon="plus" onPress={() => setPos(true)} />
+        <Btn title="Yangi operatsiya" icon="plus" onPress={() => nav.navigate('kassa')} />
       </View>
 
       <Grid min={220}>
@@ -82,16 +80,7 @@ export function BizHome() {
       </Grid>
 
       <Grid min={260}>
-        {d.variant === 'small' ? (
-          <Card title="Eng ko'p sotilgan tovarlar" icon="trophy-outline" basis={380} grow={1.4}>
-            {ctx.topProducts(period.from, period.to, 'qty').slice(0, 5).map((x, i) => (
-              <View key={x.p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
-                <T sub w="700" style={{ width: 18 }}>{i + 1}</T><T size={20}>{x.p.icon}</T>
-                <T size={13.5} style={{ flex: 1 }}>{x.p.name}</T><T sub size={12}>{x.qty} {x.p.unit}</T><T w="700" size={13}>{som(x.sum)}</T>
-              </View>
-            ))}
-          </Card>
-        ) : <Card title="Do'konlarim" basis={380} grow={1.4} right={<Btn small title="Yangi do'kon" icon="plus" onPress={() => nav.navigate('stores', { action: 'add' })} />}>
+        <Card title="Filiallar" basis={380} grow={1.4} right={<Btn small title="Yangi filial" icon="plus" onPress={() => nav.navigate('stores', { action: 'add' })} />}>
           {storeStats.map(({ s, a, delta }) => (
             <Pressable key={s.id} onPress={() => nav.navigate('stores', { id: s.id })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 }}>
               <IconBox icon="storefront" color={s.main ? t.primary : t.blue} size={42} />
@@ -103,7 +92,7 @@ export function BizHome() {
               <Icon name="chevron-right" size={18} color={t.sub} />
             </Pressable>
           ))}
-        </Card>}
+        </Card>
         <Card title="Xodimlar" basis={240}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
             <View style={{ alignItems: 'center' }}><IconBox icon="account-group" color={t.primary} size={48} /><T w="800" size={18} style={{ marginTop: 6 }}>{emps.length} nafar</T><T sub size={11.5}>Faol xodimlar</T></View>
@@ -148,7 +137,6 @@ export function BizHome() {
           ))}
         </Card>
       </Grid>
-      <PosModal visible={pos} onClose={() => setPos(false)} />
     </Screen>
   );
 }

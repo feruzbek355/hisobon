@@ -5,13 +5,11 @@ import { Badge, Btn, Card, Grid, Icon, KV, PageHeader, Pager, RankDot, Screen, S
 import { BarChart, DonutLegend, LineChart } from '../../components/charts';
 import { buckets, exportCSV, fmt, fmtDate, fmtTime, groupSum, pctChange, printPage, short, som, startOfDay, DAY, WEEKDAYS } from '../../utils';
 import { PAY_COLOR, PAY_ICON, PAY_LABEL, storeName, useMetrics } from './metrics';
-import { PosModal } from './Pos';
 import { Sale } from '../../types';
 
 export function Sales() {
   const t = useTheme();
   const { d, ctx, nav, period, cur, prev } = useMetrics();
-  const [pos, setPos] = useState(nav.params.action === 'new');
   const [all, setAll] = useState(false);
   const [view, setView] = useState<Sale | null>(null);
   useEffect(() => nav.clearParams(), []);
@@ -45,7 +43,7 @@ export function Sales() {
     <Screen>
       <PageHeader icon="cart-outline" title="Savdo (Kassa)" subtitle="Do'kon bo'yicha savdo natijalari, tushumlar va tranzaksiyalarni kuzating."
         actions={<>
-          <Btn title="Yangi savdo" icon="cart-plus" variant="success" onPress={() => setPos(true)} />
+          <Btn title="Yangi savdo" icon="cart-plus" variant="success" onPress={() => nav.navigate('kassa')} />
           <Btn title="Excel" icon="download" variant="ghost" onPress={exportRows} />
           <Btn title="PDF" icon="file-pdf-box" variant="ghost" onPress={printPage} />
         </>} />
@@ -91,7 +89,6 @@ export function Sales() {
           </Card>
         </View>
       </Grid>
-      <PosModal visible={pos} onClose={() => setPos(false)} />
       <Sheet visible={!!view} onClose={() => setView(null)} title={view ? `Chek #${String(view.no).padStart(6, '0')}` : ''} subtitle={view ? `${fmtDate(view.t)} ${fmtTime(view.t)} · ${storeName(d, view.s)}` : ''} width={440}>
         {view && <>
           {view.items.map((i) => {

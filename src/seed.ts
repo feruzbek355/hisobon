@@ -2,6 +2,8 @@ import {
   Agent, BizData, Customer, Employee, Expense, PExpense, PIncome, PersonalData, Product, Purchase, Sale, Store, Supplier, PayType,
 } from './types';
 import { DAY, mulberry32, monthKey, startOfDay, startOfMonth } from './utils';
+import { generateSales } from '../shared/demo';
+export { generateSales };
 
 const now0 = () => Date.now();
 
@@ -40,6 +42,26 @@ const CATALOG: Cat[] = [
   ['p22', 'Pishloq (kg)', 'Sut mahsulotlari', 'kg', 70000, 56000, '🧀', -1, 'B2', 5, 1, [8, 4, 6]],
 ];
 
+/** Demo: kategoriya bo'yicha qaysi yetkazib beruvchi olib keladi */
+export const SUP_CATEGORY: Record<string, string> = { 'Oziq-ovqat': 'u1', 'Maishiy tovarlar': 'u2', Ichimliklar: 'u3', 'Meva-sabzavot': 'u4', Shirinliklar: 'u5', 'Sut mahsulotlari': 'u6', 'Non mahsulotlari': 'u6' };
+const SUP_TERMS: Record<string, { leadDays: number; deliveryDays: number[]; minOrder: number }> = {
+  u1: { leadDays: 2, deliveryDays: [1, 3, 5], minOrder: 1500000 }, u2: { leadDays: 3, deliveryDays: [2, 5], minOrder: 1000000 },
+  u3: { leadDays: 1, deliveryDays: [1, 2, 3, 4, 5, 6], minOrder: 800000 }, u4: { leadDays: 1, deliveryDays: [], minOrder: 300000 },
+  u5: { leadDays: 2, deliveryDays: [2, 4], minOrder: 500000 }, u6: { leadDays: 1, deliveryDays: [], minOrder: 400000 }, u7: { leadDays: 5, deliveryDays: [3], minOrder: 2000000 },
+};
+/** Demo kataloglar: har bir yetkazib beruvchi o'z kategoriyasidagi mahsulotlarni olib keladi */
+export function applyDemoCatalogs(suppliers: Supplier[], products: Product[]) {
+  suppliers.forEach((s) => {
+    const items = products.filter((p) => SUP_CATEGORY[p.category] === s.id).map((p) => ({
+      p: p.id, price: p.buy, active: true,
+      pack: p.unit === 'kg' ? 5 : p.unit === 'dona' && p.sell < 20000 ? 12 : 6,
+      minQty: p.unit === 'kg' ? 10 : p.sell < 20000 ? 24 : 6,
+    }));
+    Object.assign(s, { catalog: items, ...(SUP_TERMS[s.id] || { leadDays: 2, deliveryDays: [], minOrder: 0 }) });
+  });
+  return suppliers;
+}
+
 export function catalogProducts(storeIds: string[], now = now0()): Product[] {
   return CATALOG.map(([id, name, category, unit, sell, buy, icon, exp, zone, min, w, st]) => ({
     id, name, category, unit, sell, buy: Math.round((buy * 0.92) / 100) * 100, icon, zone, min, w,
@@ -47,56 +69,6 @@ export function catalogProducts(storeIds: string[], now = now0()): Product[] {
     expiry: exp === null ? null : startOfDay(now) + exp * DAY,
     stock: Object.fromEntries(storeIds.map((s, i) => [s, st[i] ?? st[0]])),
   }));
-}
-
-const PAY_W: [PayType, number][] = [['naqd', 0.56], ['karta', 0.28], ['qr', 0.12], ['hisobdan', 0.04]];
-const HOUR_W = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 17, 18, 18, 18, 19, 19, 20, 20, 21];
-
-/** Demo savdolar: har kun uchun deterministik (har yuklanganda bir xil) */
-export function generateSales(stores: Store[], products: Product[], now = now0(), days = 190): Sale[] {
-  const out: Sale[] = [];
-  const pool: Product[] = [];
-  products.forEach((p) => {
-    for (let i = 0; i < (p.w || 1); i++) pool.push(p);
-  });
-  if (!pool.length) return out;
-  const today = startOfDay(now);
-  const base = [56, 38, 32];
-  let no = 1000;
-  for (let d = days; d >= 0; d--) {
-    const day = today - d * DAY;
-    const dayNum = Math.floor(day / DAY);
-    stores.forEach((st, si) => {
-      if (!st.active && si > 0) return;
-      const r = mulberry32(dayNum * 7919 + si * 104729);
-      const wd = new Date(day).getDay();
-      const growth = 1 + (days - d) * 0.0018;
-      const wk = wd === 0 || wd === 6 ? 1.18 : 1;
-      const count = Math.round((base[si % 3] || 18) * growth * wk * (0.82 + r() * 0.36));
-      for (let i = 0; i < count; i++) {
-        const hour = HOUR_W[Math.floor(r() * HOUR_W.length)];
-        const t = day + hour * 3600000 + Math.floor(r() * 3600000);
-        if (t > now) continue;
-        const n = 1 + Math.floor(r() * 3);
-        const items = [];
-        let total = 0;
-        for (let k = 0; k < n; k++) {
-          const p = pool[Math.floor(r() * pool.length)];
-          const q = 1 + Math.floor(r() * 3);
-          items.push({ p: p.id, q, pr: p.sell });
-          total += q * p.sell;
-        }
-        let x = r();
-        let pay: PayType = 'naqd';
-        for (const [k, w] of PAY_W) {
-          if (x < w) { pay = k; break; }
-          x -= w;
-        }
-        out.push({ id: `d${dayNum}_${si}_${i}`, s: st.id, t, items, total, pay, no: no++ });
-      }
-    });
-  }
-  return out.sort((a, b) => a.t - b.t);
 }
 
 function demoStores(): Store[] {
@@ -179,7 +151,8 @@ export function demoBiz(now = now0()): BizData {
     { id: 'u6', name: "Sut va Non Ta'minot", category: 'Sut mahsulotlari', phone: '+998 93 111 22 33', address: 'Termiz sh.', contract: 'SN-2026/005', since: today - 150 * DAY, totalSupplied: 0, debt: 0, due: null, status: 'faol' },
     { id: 'u7', name: 'Plastik Servis', category: 'Qadoqlash', phone: '+998 90 555 66 77', address: 'Qarshi sh.', contract: 'PS-2025/011', since: today - 500 * DAY, totalSupplied: 0, debt: 0, due: null, status: 'vaqtincha' },
   ];
-  const supCat: Record<string, string> = { 'Oziq-ovqat': 'u1', 'Maishiy tovarlar': 'u2', Ichimliklar: 'u3', 'Meva-sabzavot': 'u4', Shirinliklar: 'u5', 'Sut mahsulotlari': 'u6', 'Non mahsulotlari': 'u6' };
+  const supCat: Record<string, string> = SUP_CATEGORY;
+  applyDemoCatalogs(suppliers, products);
 
   const purchases: Purchase[] = [];
   for (let d = 90; d >= 0; d -= 2) {
@@ -269,7 +242,7 @@ export function emptyBiz(storeName: string, owner: string, phone: string): BizDa
   const d = demoBiz();
   const st: Store = { id: 's1', name: storeName || "Mening do'konim", city: '', address: '', phone, manager: owner, active: true, main: true };
   return {
-    ...d, variant: 'corp', demo: false, stores: [st], products: [], sales: [], purchases: [], expenses: [], customers: [], suppliers: [], employees: [], reminders: [], agents: [], agentOrders: [],
+    ...d, demo: false, stores: [st], products: [], sales: [], purchases: [], expenses: [], customers: [], suppliers: [], employees: [], reminders: [], agents: [], agentOrders: [],
     settings: { ...d.settings, company: storeName || "Mening do'konim", phone, email: '', address: '', inn: '', plan: 'start', users: [{ id: 'u1', name: owner, role: 'Tadbirkor', active: true }] },
   };
 }

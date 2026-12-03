@@ -174,11 +174,14 @@ export function BizSettingsScreen() {
         )}
         {show('int') && (
           <Card title="Integratsiyalar" icon="power-plug-outline" basis={280}>
-            {Object.entries(s.integrations).map(([k, v]) => (
-              <Row key={k} label={k} icon={k.includes('Telegram') ? 'send' : k.includes('SMS') ? 'message-text-outline' : k.includes('1C') ? 'numeric-1-box-outline' : 'credit-card-outline'}>
-                <Toggle color={t.green} value={k.includes('Telegram') ? v && !!account?.telegramLinked : v} onChange={(x) => { if (x && k.includes('Telegram') && !account?.telegramLinked) return setTg(true); togg('integrations', k, x); ui.toast(`${k}: ${x ? 'yoqildi' : "o'chirildi"}`); }} />
-              </Row>
-            ))}
+            <T sub size={12.5}>1C, kassa dasturining SQL bazasi, webhook va Excel/CSV orqali ma'lumot olish, shuningdek API va MCP tokenlari alohida bo'limda.</T>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+              <Btn small title="Integratsiyalar" icon="api" onPress={() => nav.navigate('integrations')} />
+              <Btn small title="API va MCP" icon="robot-outline" variant="soft" onPress={() => nav.navigate('integrations', { tab: 'api' })} />
+            </View>
+            <Row label="Telegram bot (bildirishnomalar)" icon="send">
+              <Toggle color={t.green} value={!!account?.telegramLinked} onChange={() => setTg(true)} />
+            </Row>
           </Card>
         )}
         {show('backup') && (

@@ -145,7 +145,7 @@ export function Shell({ items, brand, plan, children, stores, notices, title }: 
               {!phone && (
                 <View>
                   <T size={13.5} w="700" numberOfLines={1}>{account?.name}</T>
-                  <T size={11.5} sub>{data?.kind === 'personal' ? 'Jismoniy shaxs' : data?.kind === 'agent' ? 'Agent' : (data as any)?.variant === 'small' ? 'Tadbirkor' : 'Korporativ mijoz'}</T>
+                  <T size={11.5} sub>{data?.kind === 'agent' ? 'Agent' : data?.kind === 'personal' ? 'Jismoniy shaxs' : (data as any)?.variant === 'small' ? 'Tadbirkor' : 'Korporativ mijoz'}</T>
                 </View>
               )}
               {!phone && <Icon name="chevron-down" size={18} color={t.sub} />}

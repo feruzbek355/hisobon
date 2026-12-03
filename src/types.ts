@@ -45,15 +45,40 @@ export type Product = {
 
 export type SaleItem = { p: string; q: number; pr: number };
 export type PayType = 'naqd' | 'karta' | 'qr' | 'hisobdan';
+/** Savdo manbai: o'z kassamiz, demo yoki integratsiya (csv, 1c, sql, webhook) */
+export type SaleSource = 'pos' | 'demo' | 'csv' | '1c' | 'sql' | 'webhook' | 'rest' | 'manual';
 export type Sale = {
   id: string;
-  s: string; // store
-  t: number; // time
-  items: SaleItem[];
-  total: number;
-  pay: PayType;
+  s: string; // filial (store) ID
+  t: number; // vaqt
+  items: SaleItem[]; // qaytarishda q manfiy
+  total: number; // chegirmadan keyingi yakuniy summa (qaytarishda manfiy)
+  pay: PayType; // asosiy to'lov turi
   customerId?: string;
+  no: number; // chek raqami
+  /** aralash to'lov: [{ k: 'naqd', a: 50000 }, { k: 'karta', a: 30000 }] */
+  pays?: { k: PayType; a: number }[];
+  disc?: number; // chek bo'yicha chegirma summasi
+  ret?: boolean; // qaytarish cheki
+  ref?: string; // qaytarishda asl chek ID
+  shift?: string; // kassa smenasi
+  cashier?: string; // kassir ismi
+  src?: SaleSource;
+  ext?: string; // tashqi tizimdagi ID (integratsiya)
+};
+
+/** Kassa smenasi (X/Z hisobot) */
+export type CashOp = { t: number; kind: 'kirim' | 'chiqim'; amount: number; note: string };
+export type Shift = {
+  id: string;
+  s: string; // filial
   no: number;
+  cashier: string;
+  openedAt: number;
+  closedAt?: number;
+  openCash: number; // smena boshidagi naqd
+  closeCash?: number; // yopishda sanalgan naqd
+  ops: CashOp[];
 };
 
 export type Purchase = {
@@ -101,6 +126,23 @@ export type Supplier = {
   debt: number;
   due: number | null;
   status: 'faol' | 'vaqtincha' | 'nofaol';
+  /** yetkazib beruvchi katalogi: nima olib keladi, qaysi narxda va qanday miqdorda */
+  catalog?: SupplierItem[];
+  /** buyurtmadan keyin necha kunda olib keladi */
+  leadDays?: number;
+  /** qaysi hafta kunlari yetkazadi (0 — yakshanba … 6 — shanba); bo'sh — har kuni */
+  deliveryDays?: number[];
+  /** minimal buyurtma summasi (so'm) */
+  minOrder?: number;
+};
+
+/** Yetkazib beruvchi katalogidagi mahsulot */
+export type SupplierItem = {
+  p: string; // bizning mahsulot ID
+  price: number; // kompaniya narxi (bizning xarid narximiz)
+  minQty?: number; // minimal buyurtma miqdori
+  pack?: number; // qadoq (karobka) hajmi — miqdor shunga karrali bo'ladi
+  active: boolean; // hozir olib kela oladimi
 };
 
 /** Agent — yetkazib beruvchi kompaniyaning xodimi (tovarni olib keladi) */
@@ -120,13 +162,19 @@ export type Agent = {
 export type AgentOrderItem = {
   p: string; s: string; name: string; unit: string;
   stock: number; min: number; avgDaily: number; avgPurchase: number; suggested: number; confirmed?: number;
+  pr?: number; // kompaniya narxi (katalogdan)
 };
 export type AgentOrderStatus = 'yuborildi' | 'tasdiqlandi' | 'rad' | 'yetkazildi' | 'bekor';
 export type AgentOrder = {
   id: string;
   token?: string;
-  agentId: string;
+  agentId: string; // bo'sh — agentsiz (kompaniya tizimi yoki qo'lda)
   supplierId: string;
+  /** qo'lda tuzilgan buyurtma (katalogdan tanlangan); 'manual' kanal — hech qayerga yuborilmagan, telefon orqali kelishiladi */
+  manual?: boolean;
+  channel?: 'agent' | 'api' | 'manual';
+  storeId?: string;
+  expectedAt?: number;
   items: AgentOrderItem[];
   status: AgentOrderStatus;
   createdAt: number;
@@ -178,6 +226,10 @@ export type BizSettings = {
   integrations: Record<string, boolean>;
   payMethods: Record<string, boolean>;
   receipt: Record<string, boolean>;
+  /** chek printeri lentasi kengligi (mm) */
+  receiptWidth?: 58 | 80;
+  /** fiskal modul (OFD) — hozircha ulanmagan, keyin sertifikatlangan provayder ulanadi */
+  fiscal?: { enabled: boolean; provider: string; deviceId: string };
   plan: 'start' | 'standard' | 'business' | 'enterprise';
   planUntil: number;
   autoBackup: boolean;
@@ -193,7 +245,7 @@ export type BizVariant = 'small' | 'corp';
 
 export type BizData = {
   kind: 'biz';
-  /** small — Tadbirkor (bitta do'kon), corp — Korporativ (ko'p do'kon) */
+  /** small — Tadbirkor (do'kon egasi, soddalashtirilgan menyu), corp — Korporativ (to'liq menyu). Ikkalasida ham filiallar soni cheklanmagan */
   variant?: BizVariant;
   demo: boolean;
   stores: Store[];
@@ -207,6 +259,7 @@ export type BizData = {
   reminders: Reminder[];
   agents?: Agent[];
   agentOrders?: AgentOrder[];
+  shifts?: Shift[];
   settings: BizSettings;
 };
 
@@ -242,6 +295,7 @@ export type PersonalData = {
   reminders: PReminder[];
   settings: PersonalSettings;
 };
+
 
 /** Agent kabineti: so'rovlar serverda (telefon raqami bo'yicha), bu yerda faqat sozlamalar */
 export type AgentSettings = {

@@ -2,15 +2,16 @@ import React from 'react';
 import { ActivityIndicator, Platform, View, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { StoreProvider, useStore } from './src/store';
+import { SalesProvider } from './src/sales';
 import { ThemeCtx, darkTheme, lightTheme } from './src/theme';
 import { UIProvider } from './src/components/ui';
 import { LangProvider } from './src/i18n';
 import { setNumberFormat } from './src/utils';
 import { AuthScreen } from './src/screens/auth/Auth';
 import { BizApp } from './src/screens/biz/BizApp';
-import { PersonalApp } from './src/screens/personal/PersonalApp';
 import { AgentPortal } from './src/screens/agent/AgentPortal';
 import { AgentApp } from './src/screens/agent/AgentApp';
+import { PersonalApp } from './src/screens/personal/PersonalApp';
 
 /** ?agent=TOKEN — agent portali (tizimga kirmasdan, maxfiy havola orqali) */
 const AGENT_TOKEN = Platform.OS === 'web' && typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('agent') : null;
@@ -70,7 +71,7 @@ function Root() {
     <ThemeCtx.Provider value={theme}>
       <UIProvider>
         <StatusBar style={dark ? 'light' : 'dark'} />
-        {data.kind === 'biz' ? <BizApp key={account.id} /> : data.kind === 'agent' ? <AgentApp key={account.id} /> : <PersonalApp key={account.id} />}
+        {data.kind === 'agent' ? <AgentApp key={account.id} /> : data.kind === 'personal' ? <PersonalApp key={account.id} /> : <BizApp key={account.id} />}
       </UIProvider>
     </ThemeCtx.Provider>
   );
@@ -80,9 +81,11 @@ export default function App() {
   return (
     <LangProvider>
       <StoreProvider>
-        <View style={{ flex: 1 }}>
-          <Root />
-        </View>
+        <SalesProvider>
+          <View style={{ flex: 1 }}>
+            <Root />
+          </View>
+        </SalesProvider>
       </StoreProvider>
     </LangProvider>
   );

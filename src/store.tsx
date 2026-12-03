@@ -2,15 +2,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Account, AccountType, AppData, BizData, BizVariant, PersonalData, Sale } from './types';
 import { demoBiz, demoPersonal, demoSmallBiz, emptyBiz, emptyPersonal, generateSales } from './seed';
-import { api, ApiError, errMsg, setToken } from './api';
+import { api, ApiError, errMsg, loadApiBase, setToken } from './api';
+import { useSales } from './sales';
 
 const K_TOKEN = 'hisobon:token';
 const K_CACHE = 'hisobon:cache';
 
 export const DEMO_BIZ = { phone: '+998901234567', password: 'demo1234' };
+export const DEMO_AGENT = { phone: '+998901112244', password: 'demo1234' };
 export const DEMO_PERSONAL = { phone: '+998907654321', password: 'demo1234' };
 export const DEMO_SMALL = { phone: '+998901112233', password: 'demo1234' };
-export const DEMO_AGENT = { phone: '+998901112244', password: 'demo1234' };
 
 export const normPhone = (p: string) => {
   const d = p.replace(/\D/g, '');
@@ -47,8 +48,8 @@ export const useStore = () => useContext(StoreCtx);
 
 /** Hisob turi bo'yicha boshlang'ich ma'lumot */
 export function initialData(acc: { name: string; phone: string; type: AccountType; variant?: BizVariant }, demo: boolean, storeName = ''): AppData {
+  if (acc.type === 'agent') return { kind: 'agent', demo, settings: { theme: 'dark', supplier: storeName || (demo ? 'Mega Distribyutor' : ''), region: demo ? 'Surxondaryo viloyati' : '', notif: { newOrder: true, telegram: true } } };
   if (acc.type === 'personal') return demo ? demoPersonal() : emptyPersonal();
-  if (acc.type === 'agent') return { kind: 'agent', demo, settings: { theme: 'dark', supplier: storeName || (demo ? 'Mega Distribyutor' : ''), region: demo ? "Surxondaryo viloyati" : '', notif: { newOrder: true, telegram: true } } };
   if (acc.variant === 'small') {
     if (demo) {
       const d = demoSmallBiz();
@@ -57,7 +58,8 @@ export function initialData(acc: { name: string; phone: string; type: AccountTyp
     const e = emptyBiz(storeName, acc.name, acc.phone);
     return { ...e, variant: 'small', settings: { ...e.settings, theme: 'light' } };
   }
-  return demo ? demoBiz() : emptyBiz(storeName, acc.name, acc.phone);
+  const d = demo ? demoBiz() : emptyBiz(storeName, acc.name, acc.phone);
+  return { ...d, variant: 'corp' };
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -112,6 +114,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
+        await loadApiBase(); // foydalanuvchi kiritgan server manzili
         const tok = await AsyncStorage.getItem(K_TOKEN);
         if (tok) {
           setToken(tok);
@@ -222,17 +225,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Biznes ma'lumotlari + demo savdolar birlashtirilgan */
+/** Biznes ma'lumotlari + savdolar (server jadvali + demo generator) birlashtirilgan */
 export function useBiz() {
   const { data, setData } = useStore();
+  const { sales: stored, addSales } = useSales();
   const d = data as BizData;
   const demoSales = useMemo(() => (d?.demo ? generateSales(d.stores, d.products) : []), [d?.demo, d?.stores, d?.products.length]);
   const sales: Sale[] = useMemo(
-    () => (demoSales.length ? [...demoSales, ...d.sales].sort((a, b) => a.t - b.t) : [...(d?.sales || [])].sort((a, b) => a.t - b.t)),
-    [demoSales, d?.sales],
+    () => (demoSales.length ? [...demoSales, ...stored].sort((a, b) => a.t - b.t) : stored),
+    [demoSales, stored],
   );
   const set = useCallback((fn: (d: BizData) => BizData) => setData((x) => fn(x as BizData)), [setData]);
-  return { d, sales, set };
+  return { d, sales, set, addSales };
 }
 
 export function usePersonal() {

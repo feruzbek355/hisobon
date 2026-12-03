@@ -530,6 +530,8 @@ export function Sheet({ visible, onClose, title, children, width = 520, footer, 
           {footer ? <View style={{ padding: 14, borderTopWidth: 1, borderColor: t.border, flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>{footer}</View> : null}
         </View>
       </View>
+      {/* oyna ochiq bo'lsa ham xabarlar ko'rinsin */}
+      <ToastLayer />
     </Modal>
   );
 }
@@ -624,6 +626,31 @@ export function FormModal({ visible, title, subtitle, fields, initial, onSubmit,
 }
 
 // ================= Toast / Confirm =================
+type ToastItem = { id: number; msg: string; kind: string };
+const ToastsCtx = createContext<ToastItem[]>([]);
+function ToastLayer() {
+  const t = useTheme();
+  const toasts = useContext(ToastsCtx);
+  if (!toasts.length) return null;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: 16, left: 0, right: 0, alignItems: 'center', gap: 8, zIndex: 9999 }}>
+      {toasts.map((x) => {
+        const c = x.kind === 'err' ? t.red : x.kind === 'info' ? t.blue : t.green;
+        return (
+          <View key={x.id} style={{
+            flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 12, maxWidth: 440,
+            backgroundColor: t.dark ? '#1C1B4A' : '#fff', borderWidth: 1, borderColor: alpha(c, 0.6),
+            shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, elevation: 6,
+          }}>
+            <Icon name={x.kind === 'err' ? 'alert-circle' : x.kind === 'info' ? 'information' : 'check-circle'} size={20} color={c} />
+            <T size={13.5} w="500" style={{ flexShrink: 1 }}>{x.msg}</T>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 type UICtx = { toast: (msg: string, kind?: 'ok' | 'err' | 'info') => void; confirm: (msg: string, onYes: () => void, opts?: { title?: string; yes?: string; danger?: boolean }) => void };
 const UIContext = createContext<UICtx>({ toast: () => {}, confirm: () => {} });
 export const useUI = () => useContext(UIContext);
@@ -641,31 +668,18 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
     confirm: (msg, onYes, opts) => setConf({ msg, onYes, ...opts }),
   }), []);
   return (
-    <UIContext.Provider value={value}>
+    <UIContext.Provider value={value}><ToastsCtx.Provider value={toasts}>
       {children}
-      <View pointerEvents="none" style={{ position: 'absolute', top: 16, left: 0, right: 0, alignItems: 'center', gap: 8, zIndex: 9999 }}>
-        {toasts.map((x) => {
-          const c = x.kind === 'err' ? t.red : x.kind === 'info' ? t.blue : t.green;
-          return (
-            <View key={x.id} style={{
-              flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 12, maxWidth: 440,
-              backgroundColor: t.dark ? '#1C1B4A' : '#fff', borderWidth: 1, borderColor: alpha(c, 0.6),
-              shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, elevation: 6,
-            }}>
-              <Icon name={x.kind === 'err' ? 'alert-circle' : x.kind === 'info' ? 'information' : 'check-circle'} size={20} color={c} />
-              <T size={13.5} w="500" style={{ flexShrink: 1 }}>{x.msg}</T>
-            </View>
-          );
-        })}
-      </View>
-      <Sheet visible={!!conf} onClose={() => setConf(null)} title={conf?.title || 'Tasdiqlash'} width={420}
+      <ToastLayer />
+      {/* tasdiqlash oynasi faqat kerak bo'lganda yaratiladi — shunda u boshqa ochiq oynalar ustida chiqadi */}
+      {conf && <Sheet visible onClose={() => setConf(null)} title={conf?.title || 'Tasdiqlash'} width={420}
         footer={<>
           <Btn title="Bekor qilish" variant="ghost" onPress={() => setConf(null)} />
           <Btn title={conf?.yes || 'Ha'} variant={conf?.danger ? 'danger' : 'primary'} onPress={() => { conf?.onYes(); setConf(null); }} />
         </>}>
         <T size={14}>{conf?.msg}</T>
-      </Sheet>
-    </UIContext.Provider>
+      </Sheet>}
+    </ToastsCtx.Provider></UIContext.Provider>
   );
 }
 

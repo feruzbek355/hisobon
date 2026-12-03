@@ -7,6 +7,10 @@ import { DAY, exportCSV, fmtDate, lastMonths, printPage, short, som, startOfDay,
 import { useMetrics } from './metrics';
 import { Supplier } from '../../types';
 import { PurchaseModal } from './Purchases';
+import { CatalogSheet, OrderSheet } from './SupplierOrder';
+import { fmtDate as fmtD } from '../../utils';
+import { expectedDelivery } from './agentLogic';
+import { SupplierApiSheet, useSupplierApis } from './SupplierApi';
 
 const COLORS = ['#8B5CF6', '#3B82F6', '#06B6D4', '#F59E0B', '#22C55E', '#EC4899', '#94A3B8'];
 const ST = { faol: ['Faol', '#22C55E'], vaqtincha: ['Vaqtincha', '#F59E0B'], nofaol: ['Nofaol', '#EF4444'] } as const;
@@ -16,11 +20,16 @@ export function Suppliers() {
   const ui = useUI();
   const { d, set, nav } = useMetrics();
   const [tab, setTab] = useState('all');
+  React.useEffect(() => { if (nav.params.action === 'add') { setForm('new'); nav.clearParams(); } }, []);
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(d.suppliers[0]?.id);
   const [form, setForm] = useState<Supplier | 'new' | null>(null);
+  const [catFor, setCatFor] = useState<string | null>(null);
+  const [orderFor, setOrderFor] = useState<string | null>(null);
   const [pay, setPay] = useState<Supplier | null>(null);
   const [buy, setBuy] = useState<string | null>(null);
+  const [apiFor, setApiFor] = useState<string | null>(null);
+  const supApis = useSupplierApis();
   const today = startOfDay(Date.now());
   const od = (s: Supplier) => s.debt > 0 && !!s.due && s.due < today;
   const rows = d.suppliers.filter((s) => (tab === 'all' || (tab === 'debt' && s.debt > 0) || (tab === 'od' && od(s))) && (!q || s.name.toLowerCase().includes(q.toLowerCase())));
@@ -40,6 +49,7 @@ export function Suppliers() {
     { key: 'i', title: '#', width: 36, render: (_: Supplier, i: number) => String(i + 1) },
     { key: 'n', title: 'Yetkazib beruvchi nomi', flex: 1.8, render: (s: Supplier) => <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><Icon name="truck-outline" size={18} color={t.primary2} /><T size={13} w="600" numberOfLines={1} style={{ flexShrink: 1 }}>{s.name}</T></View> },
     { key: 'c', title: 'Kategoriya', flex: 1.1, render: (s: Supplier) => <Badge text={s.category} color={t.blue} /> },
+    { key: 'cat', title: 'Katalog', flex: 0.8, render: (s: Supplier) => <Pressable onPress={() => setCatFor(s.id)}><T size={12.5} color={s.catalog?.length ? t.primary2 : t.muted} w="600">{s.catalog?.length ? `${s.catalog.length} ta mahsulot` : "bo'sh"}</T></Pressable> },
     { key: 'p', title: 'Telefon', flex: 1.2, render: (s: Supplier) => s.phone },
     { key: 'ag', title: 'Agent', flex: 1.1, render: (s: Supplier) => { const ag = (d.agents || []).filter((a) => a.supplierId === s.id); return ag.length ? <T size={12.5} numberOfLines={1}>{ag[0].name}{ag.length > 1 ? ` +${ag.length - 1}` : ''}</T> : <T size={12.5} sub>—</T>; } },
     { key: 'tot', title: 'Jami yetkazib olish', flex: 1.2, render: (s: Supplier) => som(s.totalSupplied) },
@@ -53,7 +63,9 @@ export function Suppliers() {
   ];
 
   const save = (v: Record<string, any>) => {
-    if (form === 'new') set((x) => ({ ...x, suppliers: [...x.suppliers, { id: uid(), name: v.name, category: v.category, phone: v.phone, address: v.address, contract: v.contract, since: Date.now(), totalSupplied: 0, debt: 0, due: null, status: 'faol' }] }));
+    if (form === 'new') { const nid = uid(); set((x) => ({ ...x, suppliers: [...x.suppliers, { id: nid, name: v.name, category: v.category, phone: v.phone, address: v.address, contract: v.contract, since: Date.now(), totalSupplied: 0, debt: 0, due: null, status: 'faol', catalog: [], leadDays: 1, deliveryDays: [], minOrder: 0 }] }));
+      setTimeout(() => setCatFor(nid), 300); // yangi kompaniya: darhol katalogini (nima olib kelishini) to'ldirish
+    }
     else if (form) set((x) => ({ ...x, suppliers: x.suppliers.map((s) => (s.id === form.id ? { ...s, ...v } : s)) }));
     ui.toast('Saqlandi');
     setForm(null);
@@ -64,6 +76,7 @@ export function Suppliers() {
       <PageHeader icon="truck-outline" title="Yetkazib beruvchilar" subtitle="Tovar yetkazib beruvchilar, shartnomalar, qarzlar va yetkazib berish tarixini boshqaring."
         actions={<>
           <Btn title="Yangi yetkazib beruvchi" icon="plus" onPress={() => setForm('new')} />
+          <Btn title="Buyurtma berish" icon="cart-arrow-right" variant="success" onPress={() => setOrderFor(cur?.id || '')} />
           <Btn title="Excel" icon="download" variant="ghost" onPress={() => exportCSV('yetkazib-beruvchilar', ['Nomi', 'Kategoriya', 'Telefon', 'Jami', 'Qarz', 'Holat', 'Shartnoma'], d.suppliers.map((s) => [s.name, s.category, s.phone, s.totalSupplied, s.debt, ST[s.status][0], s.contract]))} />
           <Btn title="PDF" icon="file-pdf-box" variant="ghost" onPress={printPage} />
         </>} />
@@ -111,6 +124,8 @@ export function Suppliers() {
               <KV icon="map-marker-outline" k={cur.address} v="" />
               <KV icon="file-document-outline" k={`Shartnoma: № ${cur.contract}`} v="" />
               <KV icon="calendar" k={`Hamkorlik: ${fmtDate(cur.since)}`} v="" />
+              <KV icon="truck-fast-outline" k={`Yetkazish: ${cur.leadDays ?? 1} kunda${cur.deliveryDays?.length ? ` (${cur.deliveryDays.length} kun/hafta)` : ', har kuni'}${cur.minOrder ? ` · min ${som(cur.minOrder)}` : ''}`} v="" />
+              <KV icon="calendar-check-outline" k={`Bugun buyurtma bersangiz: ~${fmtD(expectedDelivery(cur))}`} v="" />
               <KV k="Qarz qoldig'i" v={som(cur.debt)} color={cur.debt ? t.red : t.green} bold />
               <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderColor: t.border, gap: 6 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -125,9 +140,17 @@ export function Suppliers() {
                   </Pressable>
                 ))}
                 {!(d.agents || []).some((a) => a.supplierId === cur.id) && <T sub size={12}>Agent biriktirilmagan — kam qoldiq haqida xabar yuborilmaydi.</T>}
+                {(() => { const api = supApis.list.find((x) => x.supplierId === cur.id); return (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+                    <Icon name="cloud-sync-outline" size={18} color={api?.enabled ? t.green : t.muted} />
+                    <T size={12.5} style={{ flex: 1 }}>{api?.enabled ? "Kompaniya tizimiga ulangan — buyurtmalar API orqali ham boradi" : "Kompaniya tizimi (API) ulanmagan"}</T>
+                    <Btn small title={api ? 'Sozlash' : 'Ulash'} icon="api" variant="soft" onPress={() => setApiFor(cur.id)} />
+                  </View>); })()}
               </View>
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                <Btn small title="Yangi xarid" icon="cart-plus" onPress={() => setBuy(cur.id)} />
+                <Btn small title="Buyurtma berish" icon="cart-arrow-right" variant="success" onPress={() => setOrderFor(cur.id)} />
+                <Btn small title={`Katalog (${cur.catalog?.length || 0})`} icon="format-list-bulleted" variant="soft" onPress={() => setCatFor(cur.id)} />
+                <Btn small title="Yangi xarid" icon="cart-plus" variant="ghost" onPress={() => setBuy(cur.id)} />
                 <Btn small title="Qarzni to'lash" icon="cash-minus" variant="success" disabled={!cur.debt} onPress={() => setPay(cur)} />
               </View>
             </Card>
@@ -165,6 +188,9 @@ export function Suppliers() {
         }}
         fields={[{ key: 'amount', label: 'Summa', type: 'money', required: true }]} />
       <PurchaseModal visible={!!buy} onClose={() => setBuy(null)} supplierId={buy || undefined} />
+      {catFor && <CatalogSheet supplierId={catFor} onClose={() => setCatFor(null)} onOrder={() => { const id = catFor; setCatFor(null); setOrderFor(id); }} />}
+      {orderFor !== null && <OrderSheet supplierId={orderFor || undefined} onClose={() => setOrderFor(null)} onDone={() => nav.navigate('agents', { tab: 'orders' })} />}
+      {apiFor && <SupplierApiSheet supplierId={apiFor} name={d.suppliers.find((x) => x.id === apiFor)?.name || ''} current={supApis.list.find((x) => x.supplierId === apiFor)} onClose={() => setApiFor(null)} onSaved={supApis.load} />}
     </Screen>
   );
 }

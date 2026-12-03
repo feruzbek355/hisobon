@@ -31,6 +31,13 @@
             "usesCleartextTraffic": true
           }
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Vozvrat uchun mahsulot rasmlarini tanlash uchun galereyaga ruxsat kerak.",
+          "cameraPermission": "Vozvrat qilinayotgan mahsulotni suratga olish uchun kameraga ruxsat kerak."
+        }
       ]
     ]
   }

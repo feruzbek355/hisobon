@@ -5,6 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import zlib from 'node:zlib';
+import { registerIntegrations } from './integrations.mjs';
+import { registerMcp } from './mcp.mjs';
+import { registerAi } from './ai.mjs';
+import { makeCipher, sign } from './secret.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 loadEnv(path.join(__dirname, '.env'));
@@ -33,6 +38,11 @@ CREATE TABLE IF NOT EXISTS verifications (token TEXT PRIMARY KEY, target TEXT, p
 CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY, account_id TEXT, plan TEXT, months INTEGER, amount INTEGER, method TEXT, status TEXT, created_at INTEGER, paid_at INTEGER);
 CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, kind TEXT, account_id TEXT, name TEXT, phone TEXT, email TEXT, text TEXT, created_at INTEGER);
 CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, account_id TEXT, channel TEXT, target TEXT, text TEXT, status TEXT, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS sales (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL, id TEXT NOT NULL, store_id TEXT, t INTEGER NOT NULL,
+  total REAL NOT NULL, src TEXT, json TEXT NOT NULL, UNIQUE(account_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_sales_acc_t ON sales(account_id, t);
 CREATE TABLE IF NOT EXISTS agent_orders (
   id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, account_id TEXT NOT NULL, agent_id TEXT, agent_json TEXT, company TEXT,
   items_json TEXT, status TEXT NOT NULL, response_json TEXT, created_at INTEGER, updated_at INTEGER
@@ -191,8 +201,8 @@ function applyPlan(accountId, plan, months) {
 function seedDemo() {
   const demos = [
     { id: 'demo-small', name: 'AI Storm', phone: '+998901112233', email: 'info@aistorm.uz', type: 'biz', variant: 'small' },
-    { id: 'demo-biz', name: 'AI Storm Group', phone: '+998901234567', email: 'group@aistorm.uz', type: 'biz', variant: 'corp' },
     { id: 'demo-personal', name: 'AI Storm User', phone: '+998907654321', email: 'user@aistorm.uz', type: 'personal', variant: null },
+    { id: 'demo-biz', name: 'AI Storm Group', phone: '+998901234567', email: 'group@aistorm.uz', type: 'biz', variant: 'corp' },
     { id: 'demo-agent', name: 'Jasur Rahimov', phone: '+998901112244', email: 'agent@aistorm.uz', type: 'agent', variant: null },
   ];
   for (const d of demos) {
@@ -276,10 +286,68 @@ route('POST', '/api/me/password', (b, ctx) => {
   return { ok: true };
 }, true);
 route('DELETE', '/api/me', (b, ctx) => {
-  for (const t of ['data', 'sessions', 'invoices', 'notifications']) db.prepare(`DELETE FROM ${t} WHERE account_id = ?`).run(ctx.acc.id);
+  for (const t of ['data', 'sessions', 'invoices', 'notifications', 'sales', 'integrations', 'integration_logs', 'ext_map', 'inbox', 'api_tokens']) db.prepare(`DELETE FROM ${t} WHERE account_id = ?`).run(ctx.acc.id);
   db.prepare('DELETE FROM accounts WHERE id = ?').run(ctx.acc.id);
   return { ok: true };
 }, true);
+
+// ---------- savdolar (alohida jadval: kassa, integratsiyalar, importlar) ----------
+const PAY_TYPES = ['naqd', 'karta', 'qr', 'hisobdan'];
+const SALE_SOURCES = ['pos', 'csv', '1c', 'sql', 'webhook', 'rest', 'manual'];
+function cleanSale(x, defSrc) {
+  if (!x || typeof x !== 'object') return null;
+  const id = String(x.id || '').slice(0, 120);
+  const t = Number(x.t);
+  if (!id || !Number.isFinite(t) || t <= 0) return null;
+  const items = (Array.isArray(x.items) ? x.items : []).slice(0, 500).map((i) => ({ p: String(i.p || '').slice(0, 120), q: Number(i.q) || 0, pr: Number(i.pr) || 0 })).filter((i) => i.p && i.q);
+  if (!items.length) return null;
+  const sale = {
+    id, s: String(x.s || 's1').slice(0, 60), t: Math.round(t), items,
+    total: Number.isFinite(Number(x.total)) ? Number(x.total) : items.reduce((a, i) => a + i.q * i.pr, 0),
+    pay: PAY_TYPES.includes(x.pay) ? x.pay : 'naqd', no: Math.round(Number(x.no) || 0),
+    src: SALE_SOURCES.includes(x.src) ? x.src : defSrc,
+  };
+  for (const k of ['customerId', 'ref', 'shift', 'cashier', 'ext']) if (x[k]) sale[k] = String(x[k]).slice(0, 120);
+  if (x.ret) sale.ret = true;
+  if (Number(x.disc)) sale.disc = Number(x.disc);
+  if (Array.isArray(x.pays)) sale.pays = x.pays.slice(0, 4).filter((p) => PAY_TYPES.includes(p.k)).map((p) => ({ k: p.k, a: Number(p.a) || 0 }));
+  return sale;
+}
+const upsertSaleStmt = () => db.prepare('INSERT OR REPLACE INTO sales (account_id, id, store_id, t, total, src, json) VALUES (?, ?, ?, ?, ?, ?, ?)');
+function saveSales(accountId, list, defSrc) {
+  const st = upsertSaleStmt();
+  let saved = 0, skipped = 0;
+  db.exec('BEGIN');
+  try {
+    for (const x of list) {
+      const sale = cleanSale(x, defSrc);
+      if (!sale) { skipped++; continue; }
+      st.run(accountId, sale.id, sale.s, sale.t, sale.total, sale.src, JSON.stringify(sale));
+      saved++;
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return { saved, skipped };
+}
+route('POST', '/api/sales', (b, ctx) => {
+  if (ctx.acc.type !== 'biz') fail(403, "Faqat do'kon hisobi uchun");
+  const list = Array.isArray(b.sales) ? b.sales : [];
+  if (!list.length) fail(400, "Savdolar ro'yxati bo'sh");
+  if (list.length > 20000) fail(413, "Bir so'rovda 20 000 tadan ortiq savdo yuborib bo'lmaydi");
+  return saveSales(ctx.acc.id, list, 'pos');
+}, true);
+// Bosqichma-bosqich yuklash: mijoz oxirgi olgan seq dan keyingilarini oladi
+route('GET', '/api/sales', (b, ctx) => {
+  const after = Math.max(0, Number(b.after) || 0);
+  const limit = Math.min(20000, Math.max(1, Number(b.limit) || 10000));
+  const rows = db.prepare('SELECT seq, json FROM sales WHERE account_id = ? AND seq > ? ORDER BY seq LIMIT ?').all(ctx.acc.id, after, limit);
+  const count = db.prepare('SELECT COUNT(*) n FROM sales WHERE account_id = ?').get(ctx.acc.id).n;
+  return { sales: rows.map((r) => JSON.parse(r.json)), last: rows.length ? rows[rows.length - 1].seq : after, more: rows.length === limit, count };
+}, true);
+
+registerIntegrations({ db, route, fail, id, sha, now, getData, saveSales, dataDir: path.dirname(DB_FILE) });
+const mcp = registerMcp({ db, route, fail, id, sha, now, getData, getAccount });
+registerAi({ db, route, fail, now, dataDir: path.dirname(DB_FILE), tools: mcp.TOOLS, dataset: mcp.dataset });
 
 route('PUT', '/api/data', (b, ctx) => {
   if (!b.data || typeof b.data !== 'object' || !['biz', 'personal', 'agent'].includes(b.data.kind)) fail(400, "Ma'lumot formati noto'g'ri");
@@ -417,6 +485,63 @@ const cleanItems = (arr) => (Array.isArray(arr) ? arr : []).slice(0, 100).map((i
 }));
 const agentAccount = (phone) => phone && db.prepare("SELECT * FROM accounts WHERE phone = ? AND type = 'agent'").get(phone);
 
+// ---------- Yetkazib beruvchi kompaniya tizimiga ulanish (agentlarning o'z buyurtma ilovasi) ----------
+// Har bir yetkazib beruvchi uchun: URL, avtorizatsiya sarlavhasi va HMAC imzo siri. HISOBON buyurtmani JSON qilib POST qiladi:
+//   { event, sentAt, data } ; sarlavhalar: X-Hisobon-Event, X-Hisobon-Signature: sha256=<HMAC(body, secret)>
+// Kompaniya tizimi darhol javobda { status: 'tasdiqlandi' | 'rad', items: [{p, s, confirmed}], deliveryDate, note } qaytarishi
+// yoki keyinroq data.respond.url ga { token, status, ... } yuborishi mumkin.
+db.exec(`CREATE TABLE IF NOT EXISTS supplier_apis (
+  account_id TEXT NOT NULL, supplier_id TEXT NOT NULL, url TEXT NOT NULL, auth_enc TEXT, secret_enc TEXT, enabled INTEGER DEFAULT 1,
+  last_status TEXT, last_at INTEGER, last_error TEXT, PRIMARY KEY (account_id, supplier_id)
+);`);
+const cipher = makeCipher(path.dirname(DB_FILE));
+async function pushToSupplier(row, event, data) {
+  const body = JSON.stringify({ event, sentAt: new Date().toISOString(), data });
+  const auth = cipher.dec(row.auth_enc);
+  const secret = cipher.dec(row.secret_enc).secret || '';
+  const headers = { 'Content-Type': 'application/json', 'X-Hisobon-Event': event, 'X-Hisobon-Signature': `sha256=${sign(body, secret)}` };
+  if (auth.name && auth.value) headers[auth.name] = auth.value;
+  const ctrl = new AbortController();
+  const tm = setTimeout(() => ctrl.abort(), 15000);
+  let status = 'failed', reply = null, error = null;
+  try {
+    const res = await fetch(row.url, { method: 'POST', headers, body, signal: ctrl.signal });
+    const text = await res.text();
+    try { reply = text ? JSON.parse(text) : null; } catch { reply = null; }
+    status = res.ok ? 'sent' : 'failed';
+    if (!res.ok) error = `HTTP ${res.status}: ${text.slice(0, 200)}`;
+  } catch (e) { error = e.name === 'AbortError' ? '15 soniyada javob bermadi' : e.message; }
+  finally { clearTimeout(tm); }
+  db.prepare('UPDATE supplier_apis SET last_status = ?, last_at = ?, last_error = ? WHERE account_id = ? AND supplier_id = ?').run(status, now(), error, row.account_id, row.supplier_id);
+  logNotification(row.account_id, 'supplier-api', row.url, `${event}: ${status}${error ? ' — ' + error : ''}`, status);
+  return { status, reply, error };
+}
+const supOut = (r) => r && ({ supplierId: r.supplier_id, url: r.url, enabled: !!r.enabled, authName: cipher.dec(r.auth_enc).name || '', hasAuth: !!cipher.dec(r.auth_enc).value, lastStatus: r.last_status, lastAt: r.last_at, lastError: r.last_error });
+route('GET', '/api/supplier-apis', (b, ctx) => ({ apis: db.prepare('SELECT * FROM supplier_apis WHERE account_id = ?').all(ctx.acc.id).map(supOut) }), true);
+route('POST', '/api/supplier-apis', (b, ctx) => {
+  if (ctx.acc.type !== 'biz') fail(403, "Faqat do'kon hisobi uchun");
+  const url = String(b.url || '').trim();
+  if (!/^https?:\/\/\S+$/.test(url)) fail(400, "Manzil http(s):// bilan boshlanishi kerak");
+  if (!b.supplierId) fail(400, 'Yetkazib beruvchi tanlanmagan');
+  const old = db.prepare('SELECT * FROM supplier_apis WHERE account_id = ? AND supplier_id = ?').get(ctx.acc.id, String(b.supplierId));
+  const oldAuth = old ? cipher.dec(old.auth_enc) : {};
+  const auth = { name: String(b.authName ?? oldAuth.name ?? '').trim(), value: b.authValue ? String(b.authValue) : oldAuth.value || '' };
+  let secret = old ? cipher.dec(old.secret_enc).secret : null;
+  let fresh = null;
+  if (!secret || b.rotateSecret) { secret = 'whs_' + crypto.randomBytes(24).toString('base64url'); fresh = secret; }
+  db.prepare('INSERT OR REPLACE INTO supplier_apis (account_id, supplier_id, url, auth_enc, secret_enc, enabled, last_status, last_at, last_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(ctx.acc.id, String(b.supplierId), url, cipher.enc(auth), cipher.enc({ secret }), b.enabled === false ? 0 : 1, old?.last_status || null, old?.last_at || null, old?.last_error || null);
+  return { api: supOut(db.prepare('SELECT * FROM supplier_apis WHERE account_id = ? AND supplier_id = ?').get(ctx.acc.id, String(b.supplierId))), secret: fresh };
+}, true);
+route('POST', '/api/supplier-apis/delete', (b, ctx) => { db.prepare('DELETE FROM supplier_apis WHERE account_id = ? AND supplier_id = ?').run(ctx.acc.id, String(b.supplierId)); return { ok: true }; }, true);
+route('POST', '/api/supplier-apis/test', async (b, ctx) => {
+  const row = db.prepare('SELECT * FROM supplier_apis WHERE account_id = ? AND supplier_id = ?').get(ctx.acc.id, String(b.supplierId));
+  if (!row) fail(404, 'Avval manzilni saqlang');
+  const r = await pushToSupplier(row, 'ping', { company: ctx.acc.name, message: 'HISOBON ulanish tekshiruvi' });
+  if (r.status !== 'sent') fail(400, `Kompaniya tizimi javob bermadi: ${r.error}`);
+  return { ok: true, reply: r.reply };
+}, true);
+
 route('POST', '/api/agents/notify', async (b, ctx) => {
   const a = b.agent || {};
   const items = cleanItems(b.items);
@@ -425,7 +550,8 @@ route('POST', '/api/agents/notify', async (b, ctx) => {
   const phone = normPhone(a.phone);
   const chat = /^-?\d{4,}$/.test(String(a.telegram || '')) ? String(a.telegram) : '';
   const cabinet = agentAccount(phone);
-  if (!(a.sms && phone) && !(a.tg && chat) && !cabinet) fail(400, "Agentda xabar yuborish kanali yo'q (telefon yoki Telegram chat ID)");
+  const supApi = a.supplierId ? db.prepare('SELECT * FROM supplier_apis WHERE account_id = ? AND supplier_id = ? AND enabled = 1').get(ctx.acc.id, String(a.supplierId)) : null;
+  if (!(a.sms && phone) && !(a.tg && chat) && !cabinet && !supApi) fail(400, "Agentda xabar yuborish kanali yo'q (telefon, Telegram, agent kabineti yoki kompaniya tizimi API)");
   const oid = String(b.orderId || id());
   const token = id(16);
   const company = String(b.company || ctx.acc.name).slice(0, 80);
@@ -442,6 +568,14 @@ route('POST', '/api/agents/notify', async (b, ctx) => {
     logNotification(cabinet.id, 'app', phone, `Yangi so'rov: "${company}" — ${items.length} ta mahsulot`, 'saved');
     if (cabinet.telegram_chat_id && !(a.tg && chat === cabinet.telegram_chat_id)) await sendTelegram(cabinet.telegram_chat_id, text);
   }
+  // Yetkazib beruvchi kompaniyaning o'z tizimi (agentlar ishlatadigan buyurtma ilovasi) — API orqali
+  if (supApi) {
+    const r = await pushToSupplier(supApi, 'order.created', { order: { id: oid, company, items, createdAt: now(), agent: { name: a.name, phone } }, respond: { url: `${ctx.apiBase}/api/agent-portal/respond`, token }, portalLink: link });
+    delivery.api = r.status;
+    if (r.reply && ['tasdiqlandi', 'rad'].includes(r.reply.status)) {
+      try { const o = db.prepare('SELECT * FROM agent_orders WHERE id = ?').get(oid); await respondOrder(o, r.reply); delivery.api = 'answered'; } catch (e) { delivery.apiError = e.message; }
+    }
+  }
   return { id: oid, token, link, delivery, dev: !SMS_ENABLED };
 }, true);
 route('GET', '/api/agents/orders', (b, ctx) => ({
@@ -452,6 +586,9 @@ route('POST', '/api/agents/orders/status', (b, ctx) => {
   const o = db.prepare('SELECT * FROM agent_orders WHERE id = ? AND account_id = ?').get(String(b.id), ctx.acc.id);
   if (!o) fail(404, 'Buyurtma topilmadi');
   db.prepare('UPDATE agent_orders SET status = ?, updated_at = ? WHERE id = ?').run(b.status, now(), o.id);
+  const sup = JSON.parse(o.agent_json || '{}').supplierId;
+  const api = sup ? db.prepare('SELECT * FROM supplier_apis WHERE account_id = ? AND supplier_id = ? AND enabled = 1').get(ctx.acc.id, sup) : null;
+  if (api) pushToSupplier(api, b.status === 'yetkazildi' ? 'order.delivered' : 'order.cancelled', { order: { id: o.id, status: b.status } }).catch(() => {});
   return { order: agentOrderOut(db.prepare('SELECT * FROM agent_orders WHERE id = ?').get(o.id)) };
 }, true);
 // Qaysi agentlarning HISOBON'da shaxsiy kabineti bor (telefon bo'yicha)
@@ -518,7 +655,7 @@ route('POST', '/api/agent/respond', (b, ctx) => {
   return respondOrder(o, b);
 }, true);
 
-// Demo agent uchun namunaviy so'rovlar (do'kon egalari: demo-biz va demo-small)
+// Demo agent uchun namunaviy so'rovlar (do'kon egasi: demo-biz)
 function seedAgentDemo() {
   const phone = '+998901112244';
   if (db.prepare('SELECT id FROM agent_orders WHERE agent_phone = ? LIMIT 1').get(phone)) return;
@@ -529,7 +666,7 @@ function seedAgentDemo() {
     ['demo-biz', 'AI Storm Group MChJ', 'yetkazildi', t0 - 25 * D, [it('p17', 's2', 'Qahva 250 g', 3, 10, 1.2, 28, 30, 'Storm Minimarket')], 'Ertaga'],
     ['demo-biz', 'AI Storm Group MChJ', 'yetkazildi', t0 - 12 * D, [it('p1', 's1', 'Coca-Cola 1.5 l', 18, 50, 9.4, 32, 120, 'Termiz Market'), it('p2', 's2', 'Pepsi 1.5 l', 22, 50, 7.1, 30, 100, 'Storm Minimarket')], 'Bugun'],
     ['demo-biz', 'AI Storm Group MChJ', 'tasdiqlandi', t0 - 2 * D, [it('p11', 's3', 'Mineral suv 0.5 l', 21, 50, 8.3, 40, 150, 'Sohil Supermarket'), it('p21', 's1', 'Sharbat 1 l', 7, 20, 2.9, 25, 60, 'Termiz Market')], 'Ertaga'],
-    ['demo-small', 'AI Storm Market', 'yuborildi', t0 - 3 * H, [it('p10', 's1', 'Choy "Beta" 100 g', 0, 20, 1.6, 22, 40, ''), it('p17', 's1', 'Qahva 250 g', 4, 10, 0.9, 18, 20, '')], ''],
+    ['demo-biz', 'AI Storm Group MChJ', 'yuborildi', t0 - 3 * H, [it('p10', 's2', 'Choy "Beta" 100 g', 0, 20, 1.6, 22, 40, 'Storm Minimarket'), it('p17', 's2', 'Qahva 250 g', 4, 10, 0.9, 18, 20, 'Storm Minimarket')], ''],
   ];
   for (const [acc, company, status, t, items, when] of rows) {
     const response = status === 'yuborildi' ? null : JSON.stringify({ items: items.map((i) => ({ p: i.p, s: i.s, confirmed: i.suggested })), deliveryDate: when, note: '', at: t + 2 * H });
@@ -542,7 +679,8 @@ seedAgentDemo();
 // ---------- HTTP server ----------
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Api-Key, Mcp-Session-Id, Mcp-Protocol-Version');
+  res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const url = new URL(req.url, 'http://x');
@@ -554,7 +692,16 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': size, 'Content-Disposition': 'attachment; filename="HISOBON.apk"' });
     return fs.createReadStream(file).pipe(res);
   }
-  const send = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); };
+  const send = (status, body) => {
+    const json = JSON.stringify(body);
+    // katta javoblar (savdolar ro'yxati) gzip bilan siqiladi
+    if (json.length > 32_000 && /gzip/.test(String(req.headers['accept-encoding'] || ''))) {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+      return res.end(zlib.gzipSync(json));
+    }
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(json);
+  };
   try {
     const r = routes.find((x) => x.method === req.method && x.p === url.pathname);
     if (!r) return send(404, { error: 'Topilmadi' });
@@ -566,8 +713,8 @@ const server = http.createServer(async (req, res) => {
       const raw = Buffer.concat(chunks).toString('utf8');
       body = raw ? JSON.parse(raw) : {};
     }
-    const ctx = {};
-    if (r.auth) {
+    const ctx = { req, query: url.searchParams, apiBase: `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers['x-forwarded-host'] || req.headers.host}` };
+    if (r.auth === true) {
       const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
       const s = token && db.prepare('SELECT * FROM sessions WHERE token = ?').get(sha(token));
       if (!s || s.expires_at < now()) fail(401, 'Sessiya tugagan. Qaytadan kiring');
@@ -575,7 +722,13 @@ const server = http.createServer(async (req, res) => {
       if (!ctx.acc) fail(401, 'Hisob topilmadi');
       ctx.token = token;
     }
-    send(200, await r.handler(body, ctx));
+    const out = await r.handler(body, ctx);
+    // modul maxsus javob qaytarishi mumkin (MCP: 202, sarlavhalar)
+    if (out && out.__raw) {
+      res.writeHead(out.__raw.status || 200, { 'Content-Type': 'application/json; charset=utf-8', ...(out.__raw.headers || {}) });
+      return res.end(out.__raw.body === undefined ? '' : JSON.stringify(out.__raw.body));
+    }
+    send(200, out);
   } catch (e) {
     if (e instanceof HttpError) return send(e.status, { error: e.message });
     if (e instanceof SyntaxError) return send(400, { error: "JSON formati noto'g'ri" });

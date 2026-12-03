@@ -19,16 +19,19 @@ import { Customers } from './Customers';
 import { Suppliers } from './Suppliers';
 import { Debts } from './Debts';
 import { Reports } from './Reports';
-import { Analytics } from './Analytics';
+import { AiTahlil } from './AiTahlil';
 import { BizSettingsScreen } from './Settings';
 import { Tariff } from './Tariff';
 import { Agents } from './Agents';
+import { Kassa } from './Kassa';
 import { useAgentSync } from './useAgentSync';
+import { useInboxSync } from './useInboxSync';
+import { Integrations } from './Integrations';
 
 const SCREENS: Record<string, React.ComponentType> = {
   home: BizHome, stores: Stores, sales: Sales, products: Products, warehouse: Warehouse, purchases: Purchases, employees: Employees,
-  expenses: Expenses, finance: Finance, customers: Customers, suppliers: Suppliers, debts: Debts, reports: Reports, analytics: Analytics,
-  settings: BizSettingsScreen, tariff: Tariff, agents: Agents,
+  expenses: Expenses, finance: Finance, customers: Customers, suppliers: Suppliers, debts: Debts, reports: Reports, analytics: AiTahlil,
+  settings: BizSettingsScreen, tariff: Tariff, agents: Agents, kassa: Kassa, integrations: Integrations,
 };
 
 const PLAN_NAMES: Record<string, string> = { start: 'Start tarif', standard: 'Standard tarif', business: 'Business tarif', enterprise: 'Enterprise' };
@@ -39,9 +42,10 @@ export function BizApp() {
   const [route, setRoute] = useState('home');
   const [params, setParams] = useState<Record<string, any>>({});
   const [periodKey, setPeriodKey] = useState<PeriodKey>('30d');
-  const small = d.variant === 'small';
   const [storeIdState, setStoreId] = useState('all');
-  const storeId = small ? d.stores[0]?.id || 'all' : storeIdState;
+  // bitta filial bo'lsa — filtr kerak emas
+  const single = d.stores.filter((s) => s.active).length <= 1;
+  const storeId = single ? d.stores[0]?.id || 'all' : storeIdState;
   const period = useMemo(() => getPeriod(periodKey), [periodKey]);
 
   const nav: NavCtx = {
@@ -52,23 +56,17 @@ export function BizApp() {
   };
 
   useAgentSync();
+  useInboxSync();
   const agentConfirmed = (d.agentOrders || []).filter((o) => o.status === 'tasdiqlandi');
   const agentBadge = agentConfirmed.length ? String(agentConfirmed.length) : undefined;
-  const smallItems: NavItem[] = [
-    { key: 'home', label: 'Bosh sahifa', icon: 'home-outline' },
-    { key: 'sales', label: 'Sotuvlar', icon: 'cart-outline' },
-    { key: 'purchases', label: 'Xaridlar', icon: 'cube-outline' },
-    { key: 'agents', label: 'Agentlar', icon: 'account-tie' },
-    { key: 'products', label: 'Tovarlar (Ombor)', icon: 'package-variant-closed' },
-    { key: 'finance', label: 'Moliyaviy natija', icon: 'chart-bar' },
-    { key: 'reports', label: 'Hisobotlar', icon: 'bullseye-arrow' },
-    { key: 'debts', label: "To'lovlar va eslatmalar", icon: 'calendar-clock' },
-    { key: 'settings', label: 'Sozlamalar', icon: 'cog-outline' },
-  ];
+  const small = d.variant === 'small';
   const corpItems: NavItem[] = [
     { key: 'home', label: 'Bosh sahifa', icon: 'home-outline' },
-    { key: 'stores', label: "Do'konlarim", icon: 'storefront-outline', badge: String(d.stores.length) },
-    { key: 'sales', label: 'Savdo (Kassa)', icon: 'cart-outline' },
+    { key: 'analytics', label: 'AI tahlil', icon: 'robot-outline', badge: 'AI', badgeNew: true },
+    { key: 'integrations', label: 'Integratsiyalar', icon: 'api' },
+    { key: 'stores', label: 'Filiallar', icon: 'storefront-outline', badge: String(d.stores.length) },
+    { key: 'kassa', label: 'Kassa', icon: 'cash-register' },
+    { key: 'sales', label: 'Savdolar', icon: 'cart-outline' },
     { key: 'products', label: 'Mahsulotlar', icon: 'cube-outline' },
     { key: 'warehouse', label: 'Ombor', icon: 'layers-outline' },
     { key: 'purchases', label: 'Xaridlar', icon: 'basket-outline' },
@@ -80,10 +78,13 @@ export function BizApp() {
     { key: 'agents', label: 'Agentlar', icon: 'account-tie', badge: agentBadge },
     { key: 'debts', label: "To'lovlar va eslatmalar", icon: 'calendar-clock' },
     { key: 'reports', label: 'Hisobotlar', icon: 'file-chart-outline' },
-    { key: 'analytics', label: 'Tahlil va prognoz', icon: 'chart-timeline-variant', badge: '+ Yangi', badgeNew: true },
     { key: 'settings', label: 'Sozlamalar', icon: 'cog-outline' },
     { key: 'tariff', label: 'Tarif va hamkorlik', icon: 'crown-outline' },
   ];
+  // Tadbirkor (do'kon egasi): soddalashtirilgan menyu — kundalik savdo va tahlil
+  const KEEP_SMALL = ['home', 'analytics', 'kassa', 'sales', 'products', 'purchases', 'suppliers', 'agents', 'integrations', 'finance', 'reports', 'debts', 'settings', 'tariff'];
+  const smallItems: NavItem[] = KEEP_SMALL.map((k) => corpItems.find((i) => i.key === k)!).map((i) => (i.key === 'products' ? { ...i, label: 'Tovarlar (Ombor)' } : i.key === 'finance' ? { ...i, label: 'Moliyaviy natija' } : i));
+  if (small && d.stores.length > 1) smallItems.splice(2, 0, corpItems.find((i) => i.key === 'stores')!);
   const items = small ? smallItems : corpItems;
 
   const notices = useMemo<Notice[]>(() => {
@@ -110,11 +111,9 @@ export function BizApp() {
         <Shell
           title={title}
           items={items}
-          brand={small ? { title: 'HISOBON', sub: "Biznes · Mayda do'kon uchun", icon: 'storefront' } : { title: 'HISOBON', sub: 'Moliyaviy texnologiyalar platformasi', icon: 'chart-bar' }}
-          plan={small && st.plan === 'start'
-            ? { title: 'Premium', sub: "Qo'shimcha imkoniyatlar", cta: "Tarifni ko'rish", route: 'tariff', perks: ['Cheksiz tovarlar', 'Kengaytirilgan hisobot', 'Zaxira nusxa (bulut)', 'Excel/PDF eksport'] }
-            : { title: PLAN_NAMES[st.plan], sub: `Faol: ${fmtDate(st.planUntil)} gacha`, cta: 'Tarifni yangilash', route: 'tariff' }}
-          stores={small ? undefined : d.stores.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, sub: s.city }))}
+          brand={small ? { title: 'HISOBON', sub: "Tadbirkor · do'kon uchun", icon: 'storefront' } : { title: 'HISOBON', sub: 'Korporativ · AI tahlil', icon: 'chart-bar' }}
+          plan={{ title: PLAN_NAMES[st.plan], sub: `Faol: ${fmtDate(st.planUntil)} gacha`, cta: 'Tarifni yangilash', route: 'tariff' }}
+          stores={single ? undefined : d.stores.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, sub: s.city }))}
           notices={notices}
         >
           <View style={{ flex: 1 }} key={route}>

@@ -6,6 +6,7 @@ import { BarChart, DonutLegend, HBar, Legend } from '../../components/charts';
 import { DAY, buckets, exportCSV, fmt, fmtDate, groupSum, pctChange, short, som, startOfMonth, sumBy, uid } from '../../utils';
 import { CAT_COLOR, storeName, useMetrics } from './metrics';
 import { Purchase } from '../../types';
+import { OrderSheet } from './SupplierOrder';
 
 const COLORS = ['#8B5CF6', '#3B82F6', '#22C55E', '#F59E0B', '#EC4899', '#06B6D4', '#94A3B8'];
 
@@ -84,6 +85,7 @@ export function Purchases() {
   const [open, setOpen] = useState(nav.params.action === 'add');
   const [all, setAll] = useState(false);
   const [view, setView] = useState<Purchase | null>(null);
+  const [ordering, setOrdering] = useState(false);
   useEffect(() => nav.clearParams(), []);
   const now = Date.now();
   const list = useMemo(() => ctx.purIn(period.from, period.to).sort((a, b) => b.t - a.t), [ctx, period]);
@@ -116,7 +118,8 @@ export function Purchases() {
     <Screen>
       <PageHeader icon="basket-outline" title="Xaridlar" subtitle="Yetkazib beruvchilardan tovar xaridlarini nazorat qilish"
         actions={<>
-          <Btn title="Yangi xarid" icon="plus" variant="success" onPress={() => setOpen(true)} />
+          <Btn title="Yetkazib beruvchidan buyurtma" icon="cart-arrow-right" variant="success" onPress={() => setOrdering(true)} />
+          <Btn title="Xaridni kiritish" icon="plus" variant="soft" onPress={() => setOpen(true)} />
           <Btn title="Excel/PDF export" icon="download" variant="ghost" onPress={() => exportCSV('xaridlar', ['Sana', 'Yetkazib beruvchi', "Do'kon", 'Tovarlar', 'Summa', "To'langan"], list.map((p) => [fmtDate(p.t), supName(p.supplierId), storeName(d, p.s), p.items.length, p.total, p.paid]))} />
         </>} />
       <Grid min={210}>
@@ -153,6 +156,7 @@ export function Purchases() {
         </View>
       </Grid>
       <PurchaseModal visible={open} onClose={() => setOpen(false)} />
+      {ordering && <OrderSheet onClose={() => setOrdering(false)} onDone={() => nav.navigate('agents', { tab: 'orders' })} />}
       <Sheet visible={!!view} onClose={() => setView(null)} title="Xarid tafsilotlari" subtitle={view ? `${supName(view.supplierId)} · ${fmtDate(view.t)}` : ''} width={480}>
         {view && <>
           {view.items.map((i) => (

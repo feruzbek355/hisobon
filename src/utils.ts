@@ -1,6 +1,7 @@
 import { Platform, Share } from 'react-native';
 
-export const DAY = 86400000;
+export { DAY, startOfDay, startOfMonth, monthKey, sumBy, groupSum, mulberry32 } from '../shared/core';
+import { DAY, startOfDay, startOfMonth, sumBy } from '../shared/core';
 
 export const MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
 export const MONTHS_SHORT = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyun', 'Iyul', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'];
@@ -30,19 +31,6 @@ export const share = (part: number, total: number) => (total ? (part / total) * 
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-export const startOfDay = (t: number) => {
-  const d = new Date(t);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-};
-export const startOfMonth = (t: number, offset = 0) => {
-  const d = new Date(t);
-  return new Date(d.getFullYear(), d.getMonth() + offset, 1).getTime();
-};
-export const monthKey = (t: number) => {
-  const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
 export const monthLabel = (t: number) => {
   const d = new Date(t);
   return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
@@ -150,20 +138,7 @@ export function lastMonths(n: number, now = Date.now()): Bucket[] {
   return out;
 }
 
-export function sumBy<T>(arr: T[], f: (x: T) => number) {
-  let s = 0;
-  for (const x of arr) s += f(x);
-  return s;
-}
 
-export function groupSum<T>(arr: T[], key: (x: T) => string, val: (x: T) => number) {
-  const m: Record<string, number> = {};
-  for (const x of arr) {
-    const k = key(x);
-    m[k] = (m[k] || 0) + val(x);
-  }
-  return m;
-}
 
 /** Oddiy chiziqli regressiya asosida prognoz */
 export function forecast(values: number[], ahead: number) {
@@ -183,16 +158,6 @@ export function forecast(values: number[], ahead: number) {
   return Array.from({ length: ahead }, (_, k) => Math.max(0, a + b * (n + k)));
 }
 
-export function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // ---------- Eksport ----------
 function download(name: string, content: string, mime: string) {
@@ -229,6 +194,48 @@ export async function exportJSON(name: string, data: unknown) {
 export function printPage() {
   if (Platform.OS === 'web') window.print();
 }
+
+/** Alohida HTML hujjatni (chek, Z-hisobot) chop etish — web/kompyuter kassasida yashirin iframe orqali */
+export function printHTML(html: string, widthMm = 80) {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return false;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  const doc = f.contentWindow!.document;
+  doc.open();
+  doc.write(`<!doctype html><html><head><meta charset="utf-8"><style>
+    @page { size: ${widthMm}mm auto; margin: 2mm; }
+    body { font-family: 'Courier New', monospace; font-size: ${widthMm <= 58 ? 10 : 12}px; width: ${widthMm - 4}mm; margin: 0; color: #000; }
+    .c { text-align: center } .b { font-weight: bold } .r { text-align: right }
+    hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 }
+    table { width: 100%; border-collapse: collapse } td { vertical-align: top; padding: 1px 0 }
+  </style></head><body>${html}</body></html>`);
+  doc.close();
+  setTimeout(() => { f.contentWindow!.focus(); f.contentWindow!.print(); setTimeout(() => f.remove(), 1500); }, 150);
+  return true;
+}
+/** A4 hisobot (filial va umumiy tahlil) — chop etish yoki "PDF sifatida saqlash" */
+export function printA4(title: string, html: string) {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return false;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(f);
+  const doc = f.contentWindow!.document;
+  doc.open();
+  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
+    @page { size: A4; margin: 14mm 12mm; }
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; }
+    h1 { font-size: 19px; margin: 0 0 4px } h2 { font-size: 14px; margin: 16px 0 6px; border-bottom: 2px solid #6D28D9; padding-bottom: 3px }
+    .muted { color: #666 } table { width: 100%; border-collapse: collapse; margin-top: 4px } th, td { border: 1px solid #ddd; padding: 4px 6px; text-align: left }
+    th { background: #F3F0FF } td.r, th.r { text-align: right } .kpis { display: flex; flex-wrap: wrap; gap: 8px }
+    .kpi { border: 1px solid #ddd; border-radius: 6px; padding: 6px 10px; min-width: 150px } .kpi b { font-size: 14px; display: block }
+    .ins { border-left: 4px solid #999; padding: 4px 8px; margin: 4px 0; background: #fafafa } .risk { border-color: #DC2626 } .warn { border-color: #F59E0B } .good { border-color: #16A34A } .info { border-color: #3B82F6 }
+  </style></head><body>${html}</body></html>`);
+  doc.close();
+  setTimeout(() => { f.contentWindow!.focus(); f.contentWindow!.print(); setTimeout(() => f.remove(), 1500); }, 200);
+  return true;
+}
+export const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 
 export async function copyText(text: string) {
   if (Platform.OS === 'web' && navigator.clipboard) {

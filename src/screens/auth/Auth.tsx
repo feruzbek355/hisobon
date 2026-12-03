@@ -6,7 +6,7 @@ import { Btn, Icon, Input, Sheet, T, Toggle, useUI, useWide } from '../../compon
 import { BrandText, Logo } from '../../components/Shell';
 import { Sparkline } from '../../components/charts';
 import { DEMO_AGENT, DEMO_BIZ, DEMO_PERSONAL, DEMO_SMALL, SessionPayload, normPhone, useStore } from '../../store';
-import { api, errMsg } from '../../api';
+import { DEFAULT_API_BASE, api, errMsg, getApiBase, pingApi, setApiBase } from '../../api';
 import { LANGS, Lang, useLang } from '../../i18n';
 import { fmt } from '../../utils';
 
@@ -119,7 +119,7 @@ function Hero({ c, phone, height, onStart }: { c: boolean; phone: boolean; heigh
   return (
     <>
       <View style={{ alignSelf: 'flex-start', flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(168,85,247,0.5)' }}>
-        <Icon name="star-four-points" size={14} color="#C4B5FD" /><T size={12.5} color="#DDD6FE">Biznes va shaxsiy moliya uchun yagona platforma</T>
+        <Icon name="star-four-points" size={14} color="#C4B5FD" /><T size={12.5} color="#DDD6FE">Do'konlar uchun AI tahlil va hisobot platformasi</T>
       </View>
       <View>
         <BrandText size={phone ? 40 : c ? 50 : 60} />
@@ -173,14 +173,16 @@ const ALL_FEATURES = [
   ['chart-bar', 'Daromad va foyda', "Sof foyda, marja, xarajatlar tarkibi va oylik natijalar."],
   ['account-cash-outline', 'Qarzdorlik nazorati', "Mijoz va yetkazib beruvchi qarzlari, eslatmalar va SMS xabarnoma."],
   ['chart-timeline-variant', 'Tahlil va prognoz', "Trend asosida kelgusi oylar prognozi va tavsiyalar."],
-  ['wallet-outline', 'Shaxsiy moliya', "Daromad-xarajat, byudjet limitlari, maqsadlar va to'lovlar."],
+  ['robot-outline', 'AI tahlil', "Prognoz, ABC tahlil, anomaliyalar, filiallarni solishtirish va avtomatik tavsiyalar."],
+  ['wallet-outline', 'Shaxsiy moliya', "Jismoniy shaxslar uchun: daromad-xarajat, byudjet limitlari, maqsadlar va to'lovlar."],
+  ['api', 'Integratsiyalar va MCP', "1C, SQL baza, Excel/CSV va webhook orqali mavjud kassa tizimingizdan ma'lumot olish."],
   ['cloud-lock-outline', 'Xavfsiz saqlash', "Ma'lumotlar serverda saqlanadi, zaxira nusxa va tiklash."],
 ];
 function FeaturesPage() {
   const { phone } = useWide();
   return (
     <View style={{ gap: 14 }}>
-      <PageTitle title="Imkoniyatlar" sub="HISOBON — do'kon, korxona va shaxsiy moliya uchun barcha kerakli vositalar bitta platformada." />
+      <PageTitle title="Imkoniyatlar" sub="HISOBON — do'kon va filiallar uchun kassa, ombor, integratsiya va AI tahlil bitta platformada." />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {ALL_FEATURES.map(([i, t, s]) => (
           <GlassCard key={t} style={{ flexBasis: phone ? '100%' : 260, flexGrow: 1, gap: 8 }}>
@@ -195,21 +197,21 @@ function FeaturesPage() {
 }
 
 const PRICING = {
+  personal: [['Bepul', 0, ['Daromad va xarajat', '1 ta byudjet', '1 ta maqsad']], ['Premium', 29000, ['Cheksiz yozuvlar', 'Excel/PDF', 'Bulutli zaxira']], ['Pro', 59000, ['AI prognoz', "Ko'p qurilma", "Prioritet qo'llab-quvvatlash"]]],
   biz: [['Start', 99000, ["1 ta do'kon", '3 foydalanuvchi', 'Savdo va ombor', 'Asosiy hisobotlar']], ['Standard', 199000, ["3 ta do'kon", '10 foydalanuvchi', "To'liq hisobotlar", 'Tahlil']],
     ['Business', 299000, ["10 ta do'kon", '20 foydalanuvchi', 'AI prognoz', 'API va integratsiyalar']], ['Enterprise', 0, ["Cheksiz do'kon", 'Shaxsiy menejer', 'SLA', 'Maxsus integratsiyalar']]],
-  personal: [['Bepul', 0, ['Daromad va xarajat', '1 ta byudjet', '1 ta maqsad']], ['Premium', 29000, ['Cheksiz yozuvlar', 'Excel/PDF', 'Bulutli zaxira']], ['Pro', 59000, ['AI prognoz', "Ko'p qurilma", "Prioritet qo'llab-quvvatlash"]]],
 } as const;
 function PricingPage({ onStart }: { onStart: () => void }) {
   const [tab, setTab] = useState<'biz' | 'personal'>('biz');
   return (
     <View style={{ gap: 14 }}>
       <PageTitle title="Tariflar" sub="Kichik do'kondan yirik tarmoqgacha — ehtiyojingizga mos tarifni tanlang. Yillik to'lovda 20% chegirma." />
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {([['biz', 'Biznes uchun'], ['personal', 'Shaxsiy moliya']] as const).map(([k, l]) => (
-          <Pressable key={k} onPress={() => setTab(k)} style={{ paddingHorizontal: 16, paddingVertical: 9, borderRadius: 11, backgroundColor: tab === k ? '#7C3AED' : 'rgba(255,255,255,0.06)' }}><T w="600" color="#fff">{l}</T></Pressable>
-        ))}
-      </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        <View style={{ flexDirection: 'row', gap: 8, width: '100%' }}>
+          {([['biz', 'Biznes uchun'], ['personal', 'Shaxsiy moliya']] as const).map(([k, l]) => (
+            <Pressable key={k} onPress={() => setTab(k)} style={{ paddingHorizontal: 16, paddingVertical: 9, borderRadius: 11, backgroundColor: tab === k ? '#7C3AED' : 'rgba(255,255,255,0.06)' }}><T w="600" color="#fff">{l}</T></Pressable>
+          ))}
+        </View>
         {PRICING[tab].map(([name, price, feats]) => (
           <GlassCard key={name} style={{ flexBasis: 200, flexGrow: 1, gap: 8, borderColor: name === 'Business' || name === 'Premium' ? '#A855F7' : 'rgba(139,92,246,0.3)' }}>
             <T w="800" color="#fff" size={17}>{name}</T>
@@ -228,7 +230,7 @@ function AboutPage() {
     <View style={{ gap: 14 }}>
       <PageTitle title="Biz haqimizda" sub="HISOBON — AI Storm jamoasi tomonidan ishlab chiqilgan moliyaviy texnologiyalar platformasi." />
       <GlassCard style={{ gap: 10 }}>
-        <T color="#E5E7EB" style={{ lineHeight: 21 }}>Maqsadimiz — O'zbekistondagi tadbirkorlar va oilalarga moliyani oson, tushunarli va xavfsiz boshqarish imkonini berish. Platforma savdo, ombor, xodimlar, qarzdorlik va shaxsiy byudjetni bitta joyda birlashtiradi.</T>
+        <T color="#E5E7EB" style={{ lineHeight: 21 }}>Maqsadimiz — O'zbekistondagi do'konlarga savdo natijalarini aniq, to'liq va tushunarli ko'rish imkonini berish. Platforma kassa, ombor, filiallar va mavjud tizimlardan kelgan ma'lumotlarni birlashtirib, AI tahlil va hisobotlar tayyorlaydi.</T>
         <T color="#E5E7EB" style={{ lineHeight: 21 }}>Barcha ma'lumotlar himoyalangan serverda saqlanadi, parollar shifrlangan holda yoziladi, har bir foydalanuvchi faqat o'z ma'lumotlarini ko'radi.</T>
       </GlassCard>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
@@ -251,7 +253,7 @@ const FAQ = [
   ["Qanday ro'yxatdan o'taman?", "\"Ro'yxatdan o'tish\" tugmasini bosing, telefon raqamingizni kiriting, SMS kodni tasdiqlang va foydalanuvchi turini tanlang."],
   ['Parolni unutdim, nima qilaman?', "Kirish oynasidagi \"Parolni unutdingizmi?\" tugmasi orqali telefoningizga kod olib, yangi parol o'rnating."],
   ["Ma'lumotlarim qayerda saqlanadi?", "Ma'lumotlar serverda saqlanadi va har bir o'zgarish avtomatik sinxronlanadi. Sozlamalardan zaxira nusxa yuklab olishingiz mumkin."],
-  ["Bir nechta do'konni boshqarsa bo'ladimi?", "Ha, Korporativ rejimda cheksiz do'kon qo'shib, har birini alohida yoki birgalikda tahlil qilish mumkin."],
+  ["Bir nechta do'konni boshqarsa bo'ladimi?", "Ha, bitta hisobga bir nechta filial qo'shib, har birini alohida va umumiy tahlil qilish mumkin."],
   ["To'lov qanday amalga oshiriladi?", "Tarif sahifasida tarifni tanlab, Click, Payme, Uzcard yoki Humo orqali to'lash mumkin."],
 ] as const;
 function HelpPage() {
@@ -509,6 +511,7 @@ function LoginCard({ onRegister, compact }: { onRegister: () => void; compact?: 
   const [pw, setPw] = useState('');
   const [remember, setRemember] = useState(true);
   const [err, setErr] = useState('');
+  const [srv, setSrv] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [otp, setOtp] = useState<OtpChannel | null>(null);
   const [forgot, setForgot] = useState(false);
@@ -557,9 +560,45 @@ function LoginCard({ onRegister, compact }: { onRegister: () => void; compact?: 
         <T size={13} color={C.soft}>Hisobingiz yo'qmi?</T>
         <Pressable onPress={onRegister}><T size={13} w="700" color={C.accent}>Ro'yxatdan o'tish</T></Pressable>
       </View>
+      <Pressable onPress={() => setSrv(true)} style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 }}>
+        <Icon name="server-network" size={14} color={C.soft} />
+        <T size={11.5} color={C.soft}>Server: {getApiBase().replace(/^https?:\/\//, '')}</T>
+        <Icon name="pencil-outline" size={13} color={C.accent} />
+      </Pressable>
       <OtpLoginSheet channel={otp} onClose={() => setOtp(null)} onRegister={onRegister} />
       <ForgotSheet visible={forgot} onClose={() => setForgot(false)} />
+      <ServerSheet visible={srv} onClose={() => setSrv(false)} />
     </View>
+  );
+}
+
+/** Server (backend) manzilini o'zgartirish — kompyuter IP manzili o'zgarganda APK'ni qayta yig'ish shart emas */
+function ServerSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const ui = useUI();
+  const [v, setV] = useState('');
+  const [st, setSt] = useState<'idle' | 'checking' | 'ok' | 'fail'>('idle');
+  useEffect(() => { if (visible) { setV(getApiBase().replace(/^http:\/\//, '')); setSt('idle'); } }, [visible]);
+  const check = async () => { setSt('checking'); setSt((await pingApi(v)) ? 'ok' : 'fail'); };
+  const save = async () => {
+    setSt('checking');
+    const ok = await pingApi(v);
+    if (!ok) { setSt('fail'); return; }
+    const b = await setApiBase(v);
+    ui.toast(`Server saqlandi: ${b}`);
+    onClose();
+  };
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Server manzili" subtitle="HISOBON backend ishlayotgan kompyuterning IP manzili" width={440}
+      footer={<><Btn title="Standart" variant="ghost" onPress={async () => { await setApiBase(''); ui.toast('Standart server tiklandi'); onClose(); }} /><Btn title="Saqlash" icon="check" loading={st === 'checking'} onPress={save} /></>}>
+      <Input label="IP manzil va port" value={v} onChangeText={(x) => { setV(x); setSt('idle'); }} placeholder="192.168.1.5:4000" icon="server-network" keyboardType="url" />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
+        <Btn small title="Ulanishni tekshirish" icon="lan-connect" variant="soft" onPress={check} loading={st === 'checking'} />
+        {st === 'ok' && <T size={13} color="#22C55E">✓ Server ishlayapti</T>}
+        {st === 'fail' && <T size={13} color="#F87171">✕ Server javob bermadi</T>}
+      </View>
+      <T size={12} color={C.soft} style={{ marginTop: 12 }}>Kompyuterda: ipconfig → IPv4 manzil. Telefon va kompyuter bir Wi-Fi tarmog'ida bo'lishi kerak. Port kiritilmasa 4000 qo'yiladi.</T>
+      <T size={11.5} color={C.soft} style={{ marginTop: 6 }}>Standart: {DEFAULT_API_BASE}</T>
+    </Sheet>
   );
 }
 
@@ -723,8 +762,8 @@ function Register({ onBack, refCode }: { onBack: () => void; refCode?: string })
             </View>
             {([
               ['personal', 'account-outline', 'Jismoniy shaxs', 'Shaxsiy daromad va xarajatlarimni boshqaraman'],
-              ['biz', 'storefront-outline', 'Tadbirkor', "Do'kon, xizmat yoki kichik biznesimni boshqaraman"],
-              ['corp', 'office-building-outline', 'Korporativ mijoz', 'Korxona, filiallar va yirik biznesni boshqaraman'],
+              ['biz', 'storefront-outline', "Tadbirkor (do'kon egasi)", "Do'konim (yoki bir necha filialim) savdosi va tahlilini yuritaman"],
+              ['corp', 'office-building-outline', 'Korporativ mijoz', 'Korxona, filiallar, xodimlar va yirik biznesni boshqaraman'],
               ['agent', 'account-tie', 'Agent (yetkazib beruvchi)', "Kompaniya xodimiman, do'konlarga tovar yetkazib beraman"],
             ] as const).map(([k, icon, title, sub]) => {
               const on = type === k;

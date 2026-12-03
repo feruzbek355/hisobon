@@ -1,3 +1,4 @@
+import { OrderSheet } from './SupplierOrder';
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { alpha, useTheme } from '../../theme';
@@ -17,6 +18,7 @@ export function Warehouse() {
   const [tab, setTab] = useState('all');
   const [q, setQ] = useState('');
   const [op, setOp] = useState<Op>(null);
+  const [ordering, setOrdering] = useState(false);
   const sid = nav.storeId;
   const now = Date.now();
 
@@ -166,13 +168,14 @@ export function Warehouse() {
           </Card>
           <Tip title="AI tavsiya" icon="robot-outline"
             text={low.length ? `${low.length} ta mahsulot bo'yicha zaxirani to'ldirish tavsiya etiladi: ${low.slice(0, 3).map((p) => p.name).join(', ')}${low.length > 3 ? '…' : ''}.` : "Barcha mahsulotlar zaxirasi yetarli. Ajoyib!"}
-            action={low.length ? <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}><Btn small title="Agentga buyurtma" icon="account-tie" variant="success" onPress={() => nav.navigate('agents', { tab: 'need' })} /><Btn small title="Kirim" icon="download" onPress={() => setOp('kirim')} /></View> : undefined} />
+            action={low.length ? <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}><Btn small title="Buyurtma berish" icon="cart-arrow-right" variant="success" onPress={() => setOrdering(true)} /><Btn small title="Agentga buyurtma" icon="account-tie" variant="soft" onPress={() => nav.navigate('agents', { tab: 'need' })} /><Btn small title="Kirim" icon="download" onPress={() => setOp('kirim')} /></View> : undefined} />
         </View>
       </Grid>
       <FormModal visible={!!op} onClose={() => setOp(null)} onSubmit={doOp}
         title={{ kirim: 'Kirim (qabul qilish)', chiqim: 'Chiqim (hisobdan chiqarish)', kochirish: "Do'konlar orasida ko'chirish", inventar: 'Inventarizatsiya / qoldiqni tuzatish' }[op || 'kirim']}
         initial={{ store: storeKey, to: d.stores.find((s) => s.id !== storeKey)?.id, product: (low[0] || d.products[0])?.id, supplier: '' }}
         fields={op ? opFields[op] : []} />
+      {ordering && <OrderSheet onClose={() => setOrdering(false)} onDone={() => nav.navigate('agents', { tab: 'orders' })} />}
     </Screen>
   );
 }

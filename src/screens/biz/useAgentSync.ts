@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { api } from '../../api';
 import { useBiz } from '../../store';
 import { useUI } from '../../components/ui';
-import { demoAgents } from '../../seed';
+import { applyDemoCatalogs, demoAgents } from '../../seed';
 import { OPEN_STATUSES, avgPurchaseQty, dailySales, lowItemsFor, mergeServerOrders, sendAgentOrder } from './agentLogic';
 
 export function useAgentSync() {
@@ -16,6 +16,10 @@ export function useAgentSync() {
   useEffect(() => {
     if (d.demo && !d.agents) set((x) => ({ ...x, agents: demoAgents(), agentOrders: x.agentOrders || [] }));
   }, [d.demo, !!d.agents]);
+  // eski demo ma'lumotlarida yetkazib beruvchi kataloglari bo'lmasa — qo'shib qo'yamiz
+  useEffect(() => {
+    if (d.demo && d.suppliers.length && d.suppliers.every((s) => !s.catalog)) set((x) => ({ ...x, suppliers: applyDemoCatalogs(x.suppliers.map((s) => ({ ...s })), x.products) }));
+  }, [d.demo, d.suppliers.length]);
 
   // Avtomatik xabar: qoldiq o'zgarganidan keyin (sotuv, ombor amali) 2 soniya kutib tekshiradi
   useEffect(() => {

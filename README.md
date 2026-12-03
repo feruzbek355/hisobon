@@ -1,84 +1,50 @@
-# HISOBON — moliyaviy texnologiyalar platformasi (React Native / Expo)
+# HISOBON — do'konlar uchun AI tahlil va hisobot platformasi (React Native / Expo)
 
-Ikki rejimli ilova:
-- **Tadbirkor** — mayda do'kon uchun soddalashtirilgan versiya: sotuvlar, xaridlar, tovarlar (ombor), moliyaviy natija, hisobotlar, to'lovlar, sozlamalar.
-- **Korporativ** — do'konlar, kassa (POS), mahsulotlar, ombor, xaridlar, xodimlar va ish haqi, xarajatlar, daromad va foyda, mijozlar/qarzdorlik, yetkazib beruvchilar, to'lovlar va eslatmalar, hisobotlar, tahlil va prognoz, sozlamalar, tariflar.
-- **Shaxsiy moliya (Jismoniy shaxs)** — daromadlar, xarajatlar, byudjet, moliya tahlili, maqsadlar, hisobotlar, to'lovlar va eslatmalar, sozlamalar, premium.
+Rollar: **Tadbirkor**, **Korporativ**, **Jismoniy shaxs**, **Agent**. Biznes rollarida bir egada bir yoki bir nechta filial bo'ladi, har bir filial bo'yicha alohida va umumiy hisobot chiqadi.
+
+- **AI tahlil** (asosiy yo'nalish): xulosa va tavsiyalar, 14 kunlik prognoz (aniqlik bilan), filiallarni solishtirish, ABC/XYZ, hafta kuni × soat faolligi, anomaliyalar, zaxira salomatligi (muzlagan kapital), ma'lumot sifati, A4 PDF hisobot.
+- **Integratsiyalar**: do'konda ishlab turgan tizimlardan ma'lumot olish — 1C (OData), SQL baza (PostgreSQL / MySQL / MS SQL / SQLite), webhook / REST, Excel/CSV.
+- **API va MCP**: tashqi AI (Claude va boshqalar) va tizimlar shaxsiy token bilan hisobotlarni so'raydi.
+- **Kassa**: smena (X/Z hisobot), kassir, shtrix-kod skaneri, chegirma, aralash to'lov, qaytarish, kechiktirilgan cheklar, chek chop etish (58/80 mm). Fiskal modul (OFD) hozircha ulanmagan.
+- Mahsulotlar, ombor, xaridlar, xodimlar, xarajatlar, mijozlar/qarzdorlik, yetkazib beruvchilar, **agentlar**, hisobotlar, tariflar.
+
+To'liq texnik tavsif: [TEXNIK.md](TEXNIK.md).
 
 ## Ishga tushirish
 
 ```bash
 npm install
-npm run dev               # backend (http://localhost:4000) + web (http://localhost:8081) birga
-# yoki alohida:
+npm run dev               # backend (http://localhost:4000) + web (http://localhost:8081)
 npm run server            # faqat backend
-npx expo start --web      # faqat frontend
-npx expo start            # telefonda: Expo Go orqali QR kodni skanerlang (backend shu kompyuterda ishlashi kerak)
 ```
 
-Node.js 22.5+ kerak (backend ichki `node:sqlite` dan foydalanadi, qo'shimcha kutubxona yo'q).
+Node.js **22.18+ / 24** kerak: backend `node:sqlite` va TypeScript fayllarini (umumiy `shared/` modul) to'g'ridan-to'g'ri ishga tushiradi.
 
-## Backend (`server/index.mjs`)
+## Rollar va demo hisoblar (parol `demo1234`)
 
-Ma'lumotlar bazasi: `server/data/hisobon.db` (SQLite). Sozlamalar: `server/.env.example` ni `server/.env` ga nusxalang.
-
-| Bo'lim | Endpointlar |
-|---|---|
-| Tasdiqlash kodlari | `POST /api/otp/send`, `POST /api/otp/verify` |
-| Kirish / ro'yxat | `POST /api/auth/register`, `/auth/login`, `/auth/otp-login` (SMS/Telegram/Google), `/auth/reset`, `/auth/logout` |
-| Profil | `GET/PATCH/DELETE /api/me`, `POST /api/me/password` |
-| Ma'lumotlar | `PUT /api/data` (har bir o'zgarish avtomatik sinxronlanadi) |
-| To'lovlar | `POST /api/billing/checkout`, `/billing/confirm`, `/billing/cancel`, `GET /billing/invoices`, `POST /api/promo/apply`, `GET /api/referrals` |
-| Xabarlar | `POST /api/contact`, `GET/POST /api/support`, `POST /api/notify/sms`, `/telegram/link`, `/telegram/unlink`, `/telegram/send` |
-
-**Test rejimi:** SMS provayder (Eskiz.uz) sozlanmagan bo'lsa, tasdiqlash kodi ekranda ko'rsatiladi va SMS/Telegram xabarlari server jurnaliga yoziladi.
-Click/Payme ulanmaguncha tarif to'lovlari test rejimida tasdiqlanadi (`DEV_PAYMENTS=1`).
-Haqiqiy rejim uchun `.env` da `ESKIZ_EMAIL`, `ESKIZ_PASSWORD`, `TELEGRAM_BOT_TOKEN` ni to'ldiring, `DEV_CODES=0`, `DEV_PAYMENTS=0` qiling.
-
-## Demo hisoblar
-
-| Rejim | Telefon | Parol |
+| Rol | Telefon | Nima uchun |
 |---|---|---|
-| Tadbirkor (bitta do'kon, yorug' tema) | +998 90 111 22 33 | demo1234 |
-| Korporativ (ko'p do'kon, qorong'i tema) | +998 90 123 45 67 | demo1234 |
-| Shaxsiy | +998 90 765 43 21 | demo1234 |
+| Tadbirkor (do'kon egasi) | +998 90 111 22 33 | soddalashtirilgan menyu: AI tahlil, kassa, savdo, tovarlar, xarid, agentlar, integratsiyalar |
+| Korporativ mijoz | +998 90 123 45 67 | to'liq menyu: filiallar, ombor, xodimlar, xarajatlar, mijozlar, yetkazib beruvchilar va h.k. |
+| Jismoniy shaxs | +998 90 765 43 21 | shaxsiy moliya: daromad, xarajat, byudjet, maqsadlar, to'lovlar |
+| Agent (yetkazib beruvchi) | +998 90 111 22 44 | do'konlardan kelgan so'rovlarni tasdiqlash |
 
-Kirish sahifasidagi **"Tadbirkor"** / **"Korporativ"** / **"Shaxsiy"** demo tugmalari bilan bir bosishda kirish mumkin.
-Tarif promokodlari: `HISOBON2026` (+30 kun), `AISTORM` (+14 kun) — har biri bir marta. Til: lotin / kirill (kirish sahifasi yoki profil menyusidan).
+Kirish sahifasida "Tadbirkor", "Korporativ", "Shaxsiy" va "Agent" demo tugmalari bor.
 
-## Tuzilishi
+## Integratsiya va MCP — tez boshlash
 
-```
-App.tsx                    ildiz: tema, sessiya, Biznes/Shaxsiy tanlovi
-src/store.tsx              sessiya, serverga sinxronlash, oflayn kesh
-src/api.ts                 backend mijozi
-src/i18n.tsx               lotin/kirill
-src/components/Connect.tsx to'lov, Telegram, yordam markazi
-server/index.mjs           backend (Node.js + SQLite)
-src/seed.ts                demo ma'lumotlar generatori
-src/components/ui.tsx      Card, StatCard, Table, FormModal, Select, Toast...
-src/components/charts.tsx  SVG grafiklar (Line, Bar, Donut, Sparkline)
-src/components/Shell.tsx   sidebar + header (moslashuvchan)
-src/screens/auth           kirish va 4 bosqichli ro'yxatdan o'tish
-src/screens/biz            biznes sahifalari + metrics.ts (hisob-kitoblar)
-src/screens/personal       shaxsiy moliya sahifalari
+1. **Integratsiyalar → Yangi integratsiya** → tizim turini tanlang.
+   - Webhook: berilgan `X-Api-Key` bilan `POST /api/ingest` ga JSON yuboring (format: Integratsiyalar → Ma'lumot formati).
+   - 1C: OData manzili, login/parol; "Ulanishni tekshirish" haqiqiy maydon nomlarini ko'rsatadi.
+   - SQL: faqat o'qish huquqli foydalanuvchi va `SELECT` so'rovlar (`:since` — oxirgi sinxronlash vaqti).
+   - CSV: faylni tanlang, ustunlar avtomatik moslashtiriladi.
+2. **Integratsiyalar → API va MCP** → token yarating, so'ng:
+
+```bash
+claude mcp add --transport http hisobon http://<server>:4000/mcp --header "Authorization: Bearer hs_..."
+curl "http://<server>:4000/api/v1/get_report?period=30d" -H "Authorization: Bearer hs_..."
 ```
 
-Ma'lumotlar serverda saqlanadi; qurilmada faqat oflayn kesh bo'ladi. Excel eksport — CSV fayl, PDF — brauzerning chop etish oynasi orqali.
+## Test rejimi
 
-## Agentlar (yetkazib beruvchi xodimlari)
-
-Agent — yetkazib beruvchi kompaniyaning tovar olib keluvchi xodimi (Yetkazib beruvchilar → kompaniya → Agentlar).
-
-1. Mahsulot "Kam qoldi" yoki "Tugagan" holatiga tushganda, shu mahsulotning yetkazib beruvchisiga biriktirilgan agentga xabar ketadi (SMS va/yoki Telegram). "Avto xabar" yoqilgan bo'lsa — avtomatik.
-2. Xabarda: qoldiq, o'rtacha kunlik sotuv, o'rtacha olib kelish (oldingi xaridlar) va tavsiya etilgan miqdor (kunlik sotuv × zaxira kunlari + minimal qoldiq − qoldiq).
-3. Agent xabardagi havola (`/?agent=TOKEN`) orqali login qilmasdan miqdor va yetkazish vaqtini tasdiqlaydi yoki rad etadi.
-4. Tadbirkor "Agentlar → So'rovlar"da tasdiqni ko'radi va "Omborga qabul qilish" bilan xarid yaratadi — ombor qoldig'i va yetkazib beruvchi qarzi avtomatik yangilanadi.
-
-### Agent kabineti (hisob turi "agent")
-- Ro'yxatdan o'tishda "Agent (yetkazib beruvchi)" turini tanlang. Do'kon egasi agentni shu telefon raqami bilan qo'shsa, barcha so'rovlar kabinetga keladi (SMS/Telegram'ga ham).
-- Demo agent: `+998901112244` / `demo1234` (Jasur Rahimov, Mega Distribyutor). Login sahifasida "Agent" demo tugmasi bor.
-- Kabinet: Bosh sahifa, So'rovlar (tasdiqlash / rad etish / miqdorni o'zgartirish), Mijoz do'konlar, Sozlamalar.
-- Agent API: `GET /api/agent/orders`, `POST /api/agent/respond`; egasi uchun `POST /api/agents/lookup` (agentning kabineti bormi).
-
-API: `POST /api/agents/notify`, `GET /api/agents/orders`, `POST /api/agents/orders/status`, `GET /api/agent-portal?token=`, `POST /api/agent-portal/respond`.
+SMS (Eskiz) va Telegram kalitlari bo'lmasa, kodlar ekranda ko'rsatiladi, xabarlar server jurnaliga yoziladi. To'lovlar `DEV_PAYMENTS=1` da test rejimida tasdiqlanadi. Sozlamalar: `server/.env.example`.
